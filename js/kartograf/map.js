@@ -648,6 +648,9 @@
       cv.addEventListener("pointermove", e => this._onMove(e));
       cv.addEventListener("pointerup", e => this._onUp(e));
       cv.addEventListener("pointercancel", e => this._onUp(e, true));
+      cv.addEventListener("lostpointercapture", e => {
+        if (this._gesture?.boxSelect) this._onUp(e, true);
+      });
       cv.addEventListener("pointerleave", e => {
         if (e.pointerType === "mouse" && !this._pointers.size) {
           this.hideTooltip(); cv.style.cursor = "";
@@ -656,6 +659,7 @@
       cv.addEventListener("wheel", e => this._onWheel(e), { passive: false });
       cv.addEventListener("dblclick", e => {
         e.preventDefault();
+        if (this.options.boxSelect?.(e)) return;
         const r = cv.getBoundingClientRect();
         this._zoomBy(e.shiftKey ? -1 : 1, e.clientX - r.left, e.clientY - r.top);
       });
@@ -671,14 +675,16 @@
     }
 
     _onDown(e) {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if ((e.pointerType === "mouse" && e.button !== 0) || this._gesture?.boxSelect) return;
       try { this.canvas.setPointerCapture(e.pointerId); } catch (err) { /* синтетические события */ }
       const p = this._local(e);
       this.stop();
       this._pointers.set(e.pointerId, { x: p.x, y: p.y, x0: p.x, y0: p.y, type: e.pointerType });
       const n = this._pointers.size;
       if (n === 1) {
-        this._gesture = { moved: false, t0: now(), start: p, samples: [{ t: now(), x: p.x, y: p.y }], type: e.pointerType };
+        const boxSelect = e.pointerType === "mouse" && this.options.boxSelect?.(e);
+        this._gesture = { moved: false, t0: now(), start: p, samples: [{ t: now(), x: p.x, y: p.y }], type: e.pointerType, boxSelect };
+        if (boxSelect) this.hideTooltip();
       } else if (n === 2) {
         const [a, b] = [...this._pointers.values()];
         const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -713,6 +719,11 @@
       if (!g) return;
       const thr = g.type === "mouse" ? 3 : 7;
       if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) < thr) return;
+      if (g.boxSelect) {
+        g.moved = true;
+        this._drawSelectionBox(this._selectionBounds(g.start, p));
+        return;
+      }
       if (!g.moved) { g.moved = true; this.container.classList.add("kg-dragging"); this.hideTooltip(); }
       const ws = this.worldSize;
       this._setView(this.cx - dx / ws, this.cy - dy / ws, this.zoom);
@@ -726,6 +737,20 @@
       this._pointers.delete(e.pointerId);
       try { this.canvas.releasePointerCapture(e.pointerId); } catch (err) { /* уже снят */ }
       const p = this._local(e);
+      if (this._gesture?.boxSelect) {
+        const { start, moved } = this._gesture;
+        this._gesture = null;
+        if (this._selectionBox) this._selectionBox.hidden = true;
+        if (cancelled) return;
+        if (moved || Math.hypot(p.x - start.x, p.y - start.y) >= 3) {
+          const [left, top, right, bottom] = this._selectionBounds(start, p);
+          const a = this.screenToWorld(left, top), b = this.screenToWorld(right, bottom);
+          this.fire("boxselect", { bounds: [a.x, a.y, b.x, b.y] });
+        } else {
+          this._click(p, false, e, true);
+        }
+        return;
+      }
 
       if (this._pinch) {
         if (this._pointers.size === 1) {
@@ -781,16 +806,42 @@
       this._click(p, touch, e);
     }
 
-    _click(p, touch, e) {
+    _selectionBounds(start, end) {
+      const x = clamp(end.x, 0, this.W), y = clamp(end.y, 0, this.H);
+      return [Math.min(start.x, x), Math.min(start.y, y), Math.max(start.x, x), Math.max(start.y, y)];
+    }
+
+    _drawSelectionBox([left, top, right, bottom]) {
+      if (!this._selectionBox) {
+        this._selectionBox = el("div", "kg-selection-box", this.container);
+        this._selectionBox.setAttribute("aria-hidden", "true");
+      }
+      Object.assign(this._selectionBox.style, {
+        left: left + "px", top: top + "px", width: right - left + "px", height: bottom - top + "px",
+      });
+      this._selectionBox.hidden = false;
+    }
+
+    cancelBoxSelection() {
+      if (!this._gesture?.boxSelect) return false;
+      const pointerId = this._pointers.keys().next().value;
+      this._gesture = null;
+      this._pointers.delete(pointerId);
+      if (this.canvas.hasPointerCapture(pointerId)) this.canvas.releasePointerCapture(pointerId);
+      if (this._selectionBox) this._selectionBox.hidden = true;
+      return true;
+    }
+
+    _click(p, touch, e, selectionModifier = false) {
       const h = this._hit(p.x, p.y, touch);
       const ll = this.containerPointToLatLng(p);
       if (h && h.layer.onHit) {
-        h.layer.onHit(h.hit, { latlng: ll, point: p, originalEvent: e, touch });
+        h.layer.onHit(h.hit, { latlng: ll, point: p, originalEvent: e, touch, selectionModifier });
         return;
       }
       this.closePopup();
       this.hideTooltip();
-      this.fire("click", { latlng: ll, point: p, originalEvent: e, touch });
+      this.fire("click", { latlng: ll, point: p, originalEvent: e, touch, selectionModifier });
     }
 
     _hover(p) {

@@ -155,6 +155,22 @@
     return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
   }
 
+  function ringIntersectsBox(ring, [left, top, right, bottom]) {
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+      const ax = ring[j], ay = ring[j + 1], bx = ring[i], by = ring[i + 1];
+      if (Math.max(ax, bx) < left || Math.min(ax, bx) > right ||
+          Math.max(ay, by) < top || Math.min(ay, by) > bottom) continue;
+      // Apart from the box axes, only the normal to this segment can separate them.
+      const dx = bx - ax, dy = by - ay;
+      const nw = dx * (top - ay) - dy * (left - ax);
+      const ne = dx * (top - ay) - dy * (right - ax);
+      const sw = dx * (bottom - ay) - dy * (left - ax);
+      const se = dx * (bottom - ay) - dy * (right - ax);
+      if (Math.min(nw, ne, sw, se) <= 0 && Math.max(nw, ne, sw, se) >= 0) return true;
+    }
+    return false;
+  }
+
   /* ---------- Усадьбы --------------------------------------------------- */
   // feature: { id, rings: [[[lat,lng],...]] | null, center: [lat,lng], radius (px),
   //            color, fillOpacity, weight, opacity, data }
@@ -165,6 +181,7 @@
       this.zIndex = opts.zIndex || 300;
       this.features = [];
       this.selectedId = null;
+      this._selectedIds = [];
       this.selectedColor = opts.selectedColor || "#2C2418";
       this.interactive = true;
     }
@@ -202,8 +219,21 @@
       return b;
     }
     setSelected(id) {
-      this.selectedId = id;
+      this.setSelectedIds(id == null ? [] : [id]);
+    }
+    setSelectedIds(ids) {
+      this._selectedIds = Array.from(ids);
+      this.selectedId = this._selectedIds.length === 1 ? this._selectedIds[0] : null;
       if (this._map) this._map.requestRender();
+    }
+
+    featuresInBox(bounds) {
+      const [left, top, right, bottom] = bounds;
+      return this.features.filter(f => {
+        const [x0, y0, x1, y1] = f.bbox;
+        if (x1 < left || x0 > right || y1 < top || y0 > bottom) return false;
+        return !f.w || pointInRings(left, top, f.w) || f.w.some(ring => ringIntersectsBox(ring, bounds));
+      });
     }
 
     /* Рисование с растровым кэшем: при перемещении карты усадьбы не
@@ -233,8 +263,13 @@
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(this._cache.canvas, blit[0], blit[1], blit[2], blit[3]);
 
-      const sel = this.selectedId != null && this.byId && this.byId.get(this.selectedId);
-      if (sel) {
+      const left = v.cx - (v.W / 2 + 16) / v.ws, right = v.cx + (v.W / 2 + 16) / v.ws;
+      const top = v.cy - (v.H / 2 + 16) / v.ws, bottom = v.cy + (v.H / 2 + 16) / v.ws;
+      for (const id of this._selectedIds) {
+        const sel = this.byId?.get(id);
+        if (!sel) continue;
+        const [x0, y0, x1, y1] = sel.bbox;
+        if (x1 < left || x0 > right || y1 < top || y0 > bottom) continue;
         ctx.beginPath();
         this._trace(ctx, sel, v, 3);
         ctx.globalAlpha = 0.5;
@@ -355,7 +390,7 @@
       if (inside) return inside;
       return nearD <= tol ? near : null;
     }
-    onHit(f, e) { this.fire("click", { feature: f, latlng: e.latlng, point: e.point, touch: e.touch }); }
+    onHit(f, e) { this.fire("click", { feature: f, latlng: e.latlng, point: e.point, touch: e.touch, selectionModifier: e.selectionModifier }); }
   }
 
   /* ---------- Исторический план: улицы, реки, крепость ---------------- */

@@ -9,6 +9,7 @@ const ROOT = "/api/admin/workspace";
 // Legacy plans have paths relative to the site root, not to /admin/.
 const planImageUrl = (fileUrl) => new URL(fileUrl, location.origin + "/").href;
 const renderedViews = new Set();
+const groupSelection = new Set();
 let plotsById = new Map(), overviewRequest, editorRequest, fitMapOnOpen = false;
 let csrf = "",
   data = null,
@@ -116,6 +117,7 @@ function setView(name) {
     return true;
   }
   if (view === "editor") siteEditor.leave();
+  map?.cancelBoxSelection();
   view = name;
   $("publishButton").hidden = name === "import";
   for (const n of ["map", "import", "layers", "history", "editor"])
@@ -144,6 +146,7 @@ function createMap(id) {
     minZoom: 9,
     maxZoom: 20,
     theme: "light",
+    boxSelect: id === "adminMap" ? (event) => !tool && (event.ctrlKey || event.metaKey) : undefined,
     basemap: {
       url: "/assets/basemap/basemap.json",
       workerUrl: "/js/kartograf/tile-worker.js",
@@ -240,12 +243,17 @@ function filtered() {
 function renderRecords() {
   if (!data) return;
   const rows = filtered();
+  if (groupSelection.size) {
+    const visibleIds = new Set(rows.map((r) => r.id));
+    for (const id of groupSelection)
+      if (!visibleIds.has(id)) groupSelection.delete(id);
+  }
   $("listCount").textContent = rows.length;
   $("recordList").innerHTML = rows.length
     ? rows
         .map(
           (r) =>
-            `<button class="record-item ${r.id === selected ? "active" : ""}" data-record="${r.id}"><span class="estate-number">${esc(r.num)}</span><span><strong>${esc([r.surname, r.name].filter(Boolean).join(" ") || "Владелец не указан")}</strong><small>${esc(r.street || data.settlements.find((s) => s.id === r.settlementId)?.name || "")}<br>${esc(r.soslovie || "Сведения не указаны")}</small></span>${needsAttention(r) ? '<span class="issue-dot" title="Требует проверки">!</span>' : ""}</button>`,
+            `<button class="record-item" data-record="${r.id}"><span class="estate-number">${esc(r.num)}</span><span><strong>${esc([r.surname, r.name].filter(Boolean).join(" ") || "Владелец не указан")}</strong><small>${esc(r.street || data.settlements.find((s) => s.id === r.settlementId)?.name || "")}<br>${esc(r.soslovie || "Сведения не указаны")}</small></span>${needsAttention(r) ? '<span class="issue-dot" title="Требует проверки">!</span>' : ""}</button>`,
         )
         .join("")
     : '<div class="empty-list">' +
@@ -256,9 +264,37 @@ function renderRecords() {
   estates.setFeatures(
     rows.filter(hasLocation).map((r) => feature(r, recordGeometry(r))),
   );
-  estates.setSelected(selected);
+  renderSelection();
   $("issuesFilter").classList.toggle("active", issuesOnly);
   renderAttention();
+}
+function renderSelection() {
+  if (groupSelection.size) estates.setSelectedIds(groupSelection);
+  else estates.setSelected(selected);
+  for (const row of $("recordList").querySelectorAll("[data-record]")) {
+    const id = Number(row.dataset.record);
+    row.classList.toggle("active", id === selected || groupSelection.has(id));
+  }
+  $("selectionCount").textContent = groupSelection.size ? "Выбрано усадеб: " + groupSelection.size : "";
+  $("selectionHelp").hidden = groupSelection.size > 0;
+  $("clearSelection").hidden = groupSelection.size === 0;
+}
+function selectRecords(ids, toggle = false) {
+  if (!ids.some((id) => id > 0) || tool) return;
+  const previous = selected;
+  if (!$("inspector").hidden && !closeInspector()) return;
+  if (estates.byId.has(previous)) groupSelection.add(previous);
+  for (const id of ids) {
+    if (!estates.byId.has(id)) continue;
+    if (toggle && groupSelection.has(id)) groupSelection.delete(id);
+    else groupSelection.add(id);
+  }
+  renderSelection();
+}
+function clearGroupSelection() {
+  if (!groupSelection.size) return;
+  groupSelection.clear();
+  renderSelection();
 }
 function fit() {
   const b = estates.getBounds();
@@ -515,9 +551,17 @@ async function boot() {
     });
     map.addLayer(estates);
     estates.on("click", (e) => {
-      if (!tool) openRecord(e.feature.data.id);
+      if (tool) return;
+      if (e.selectionModifier) selectRecords([e.feature.id], true);
+      else openRecord(e.feature.id);
     });
-    map.on("click", (e) => mapClick(e.latlng));
+    map.on("boxselect", ({ bounds }) =>
+      selectRecords(estates.featuresInBox(bounds).map((feature) => feature.id)),
+    );
+    map.on("click", (e) => {
+      if (tool) mapClick(e.latlng);
+      else if (!e.selectionModifier) clearGroupSelection();
+    });
     map.on("move zoom", positionVertices);
     vertices = document.createElement("div");
     vertices.id = "vertexPane";
@@ -543,7 +587,7 @@ function field(k, label, value = "", opts = {}) {
   }</label>`;
 }
 function closeInspector() {
-  if (!canLeave()) return;
+  if (!canLeave()) return false;
   selected = null;
   editing = null;
   overlayDraft = null;
@@ -555,6 +599,7 @@ function closeInspector() {
   $("inspector").hidden = true;
   renderRecords();
   map.invalidateSize();
+  return true;
 }
 function openRecord(id) {
   if (!canLeave()) return;
@@ -577,6 +622,7 @@ function openRecord(id) {
     overlayPreview = null;
   }
   stopTool();
+  groupSelection.clear();
   selected = r.id || null;
   editing = {
     ...structuredClone(r),
@@ -631,9 +677,11 @@ function openRecord(id) {
       await refresh();
       toast("Усадьба убрана из рабочей карты.");
     });
+  const recordDraft = editing;
   requestAnimationFrame(() => {
+    if (editing !== recordDraft) return;
     map.invalidateSize();
-    const g = editing.geometry;
+    const g = recordDraft.geometry;
     if (g)
       map.fitBounds(bounds(g), {
         padding: [80, 80],
@@ -683,6 +731,7 @@ function stopTool() {
   if (estates) estates.interactive = true;
 }
 function startTool(mode) {
+  map.cancelBoxSelection();
   tool = mode;
   estates.interactive = false;
   $("adminMap").classList.add("drawing-map");
@@ -944,7 +993,9 @@ function openOverlay(o) {
       await refresh();
       setView("layers");
     });
+  const planDraft = overlayDraft;
   requestAnimationFrame(() => {
+    if (overlayDraft !== planDraft) return;
     map.invalidateSize();
     map.fitBounds(o.bounds, { padding: [60, 60], maxZoom: 17, animate: false });
     previewOverlay();
@@ -1440,6 +1491,7 @@ $("recordList").onclick = (e) => {
   const b = e.target.closest("[data-record]");
   if (b) openRecord(Number(b.dataset.record));
 };
+$("clearSelection").onclick = clearGroupSelection;
 $("search").oninput = renderRecords;
 $("settlement").onchange = () => {
   renderRecords();
@@ -1645,7 +1697,7 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || e.target.closest?.("dialog[open]")) return;
   const menu = $("mobileMenu");
   if (menu.getAttribute("aria-expanded") === "true" && menu.offsetWidth) {
     menu.click();
@@ -1653,6 +1705,8 @@ document.addEventListener("keydown", (e) => {
   } else if (tool) {
     stopTool();
     renderRecords();
+  } else if (view === "map" && !map?.cancelBoxSelection()) {
+    clearGroupSelection();
   }
 });
 boot().catch((e) => {
