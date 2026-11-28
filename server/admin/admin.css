@@ -509,26 +509,11 @@ html:has(#editorView[data-expanded]) { overflow: hidden; }
   color: #ba9e61;
 }
 .browser-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 4px 10px;
-  padding: 8px 12px;
-  font-size: 11px;
+  padding: 12px;
+  font-size: 9px;
   color: #a4ad97;
   border-top: 1px solid var(--line);
   text-align: center;
-}
-#selectionCount {
-  color: var(--ink);
-}
-.kg-selection-box {
-  position: absolute;
-  z-index: 4;
-  pointer-events: none;
-  border: 2px solid var(--green);
-  background: #32664f26;
 }
 .map-pane {
   flex: 1;

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>ГИС-реконструкция поселений Екатеринбургской агломерации</title>
 <link rel="stylesheet" href="css/style.css?v=glossary-icons">
-<link rel="stylesheet" href="css/map-interactive.css?v=20261013-shared-map">
+<link rel="stylesheet" href="css/map-interactive.css?v=public-estate-selection">
 <link rel="stylesheet" href="css/scan-viewer.css?v=20261013-canvas">
 <link rel="stylesheet" href="css/header-preview.css?v=20261108-3">
 <link rel="stylesheet" href="css/data-workspace.css?v=6">
@@ -142,7 +142,12 @@
   </section>
   <div class="map-area">
     <button class="map-table-open" id="mapTableOpen" type="button" aria-controls="mapTablePanel" aria-expanded="false">Показать таблицу</button>
-    <div id="map"></div>
+    <div id="map">
+      <div class="map-group-selection" id="mapGroupSelection" hidden>
+        <span id="mapGroupSelectionCount" role="status"></span>
+        <button type="button" id="mapGroupSelectionClear">Снять выделение</button>
+      </div>
+    </div>
     <section class="database-map-banner" id="databaseMapBanner" aria-label="Фильтр карты по улице" hidden>
       <div class="database-map-copy"><span class="database-map-kicker"><span id="databaseMapOrigin">Улица на карте</span> <span id="databaseMapCount"></span></span><strong id="databaseMapDescription"></strong><span id="databaseMapQuestion"></span></div>
       <div class="database-map-actions"><button type="button" id="databaseMapAll">Все усадьбы улицы</button><button type="button" id="databaseMapBack">К таблице</button><button type="button" id="databaseMapClear" aria-label="Убрать фильтр улицы" title="Убрать фильтр"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>
@@ -436,17 +441,17 @@
 
 <script src="js/kartograf/mvt.js?v=20260912"></script>
 <script src="js/kartograf/render.js?v=20260927-team-area"></script>
-<script src="js/kartograf/map.js?v=20261013-popup-space2"></script>
+<script src="js/kartograf/map.js?v=public-estate-selection"></script>
 <script src="js/kartograf/basemap.js?v=first-worker"></script>
-<script src="js/kartograf/layers.js?v=20261108-confluences"></script>
+<script src="js/kartograf/layers.js?v=public-estate-selection"></script>
 <script src="js/api-bootstrap.js?v=map-startup"></script>
 <script src="js/data.js?v=20261105-sort"></script>
-<script src="js/utils.js?v=map-table1"></script>
-<script src="js/map.js?v=early-basemap"></script>
+<script src="js/utils.js?v=public-estate-selection"></script>
+<script src="js/map.js?v=public-estate-selection"></script>
 <script src="js/filters.js?v=filter-titles"></script>
-<script src="js/ui.js?v=map-table-batches"></script>
+<script src="js/ui.js?v=public-estate-selection"></script>
 <script src="js/table-model.js?v=3"></script>
-<script src="js/map-table.js?v=map-table-batches"></script>
+<script src="js/map-table.js?v=public-estate-selection"></script>
 <script src="js/table.js?v=site-config"></script>
 <script src="js/glossary-map.js?v=site-config"></script>
 <script src="js/glossary-icons.js?v=1"></script>

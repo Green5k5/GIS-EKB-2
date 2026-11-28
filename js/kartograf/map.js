@@ -649,7 +649,13 @@
       cv.addEventListener("pointerup", e => this._onUp(e));
       cv.addEventListener("pointercancel", e => this._onUp(e, true));
       cv.addEventListener("lostpointercapture", e => {
-        if (this._gesture?.boxSelect) this._onUp(e, true);
+        if (!this._gesture?.boxSelect || !this._pointers.has(e.pointerId) || cv.hasPointerCapture(e.pointerId)) return;
+        // A release from the previous click can arrive after the next press.
+        if (e.buttons & 1) {
+          try { cv.setPointerCapture(e.pointerId); } catch (err) { /* указатель уже отпущен */ }
+          if (cv.hasPointerCapture(e.pointerId)) return;
+        }
+        this._onUp(e, true);
       });
       cv.addEventListener("pointerleave", e => {
         if (e.pointerType === "mouse" && !this._pointers.size) {
@@ -839,7 +845,7 @@
         h.layer.onHit(h.hit, { latlng: ll, point: p, originalEvent: e, touch, selectionModifier });
         return;
       }
-      this.closePopup();
+      if (!selectionModifier) this.closePopup();
       this.hideTooltip();
       this.fire("click", { latlng: ll, point: p, originalEvent: e, touch, selectionModifier });
     }

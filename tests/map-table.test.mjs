@@ -28,7 +28,7 @@ function setup() {
     document: { addEventListener() {}, getElementById: element, querySelectorAll: () => [] },
     update() {}, esc: String, formatNum: String, formatArchiveSource: String,
   });
-  for (const file of ['utils', 'filters', 'table-model', 'table', 'map-table']) vm.runInContext(fs.readFileSync(`js/${file}.js`, 'utf8'), context);
+  for (const file of ['utils', 'map', 'filters', 'table-model', 'table', 'map-table']) vm.runInContext(fs.readFileSync(`js/${file}.js`, 'utf8'), context);
   vm.runInContext('initFiltersState(); mapTableOpen = true;', context);
   return { context, element, run: code => vm.runInContext(code, context),
     flushFrames() {
@@ -63,6 +63,20 @@ test('map table uses the exact search and sidebar selection, including zero resu
   assert.doesNotMatch(element('mapTableBody').innerHTML, /data-id="2"/);
   run("searchQuery = 'несуществующий'; renderMapTable(getFiltered());");
   assert.match(element('mapTableBody').innerHTML, /Усадьбы не найдены/);
+});
+
+test('map table highlights group selections in later batches', () => {
+  const { run, element, flushFrames } = setup();
+  run(`
+    allData = Array.from({length: 70}, (_, index) => ({id: index + 1, num: String(index + 1)}));
+    renderMapTable(allData);
+    mapGroupSelection.add(65).add(70);
+  `);
+  flushFrames();
+  const html = element('mapTableBody').innerHTML;
+  assert.match(html, /data-id="65" aria-selected="true"/);
+  assert.match(html, /data-id="70" aria-selected="true"/);
+  assert.match(html, /data-id="67" aria-selected="false"/);
 });
 
 test('transferred IDs reset stale map filters and remain the base of further searches', () => {

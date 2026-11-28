@@ -1010,7 +1010,7 @@
     tooltipFor(f) { return f.kind === 'street' && this.onFeatureClick ? f.label + ' · выбрать усадьбы' : f.label; }
     onHit(f, e) {
       const map = this._map;
-      if (!map) return;
+      if (!map || e.selectionModifier) return;
       if (this.onFeatureClick && this.onFeatureClick(f, e) === true) return;
       map.closePopup();
       map.showTooltip(f.label, e.point.x, e.point.y);

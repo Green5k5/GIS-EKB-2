@@ -43,3 +43,46 @@
 .kg-popup .street-choice > p { margin:10px 0 14px; }
 .kg-popup .street-choice > button { margin:8px 0 0; box-sizing:border-box; min-height:42px; line-height:1.4; }
 @media(max-width:480px) { .kg-popup .kg-popup-content { margin:14px; } }
+
+.kg-selection-box {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  border: 2px solid var(--text);
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.map-group-selection {
+  position: absolute;
+  z-index: 7;
+  left: 50%;
+  bottom: calc(var(--kg-bottom-inset, 0px) + 16px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--white);
+  color: var(--text);
+  box-shadow: 0 2px 10px #0002;
+  font-size: 12px;
+}
+.map-group-selection[hidden] { display: none; }
+.map-group-selection button {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.map-group-selection button:hover { background: var(--accent-bg); }
+@media (max-width: 768px) {
+  .map-group-selection { bottom: calc(var(--kg-bottom-inset, 0px) + 56px); }
+}

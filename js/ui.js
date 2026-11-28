@@ -449,7 +449,7 @@ function closeSelected() {
   const card = document.getElementById("selectedCard");
   if (sec) sec.style.display = "none";
   if (card) card.innerHTML = "";
-  if (typeof estateLayer !== "undefined" && estateLayer) estateLayer.setSelected(null);
+  setMapEstateSelection(null);
   if (window.map) window.map.closePopup();
 }
 

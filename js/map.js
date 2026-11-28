@@ -8,6 +8,7 @@ let estateLayer;
 let markersGroup;          // совместимость со старым кодом: то же, что estateLayer
 let overlayLayers = [];
 let historicalOverlaysEnabled = false;
+const mapGroupSelection = new Set();
 
 const SOSLOVIE_COLORS = [
   "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
@@ -104,22 +105,26 @@ function initMap() {
     maxZoom: 19,
     maxBounds: MAP_MAX_BOUNDS,
     theme: currentTheme(),
+    boxSelect: event => event.ctrlKey || event.metaKey,
     basemap: {
       url: `assets/basemap/basemap.json?v=${BASEMAP_VERSION}`,
       workerUrl: `js/kartograf/tile-worker.js?v=${BASEMAP_VERSION}`,
       // автономный комплект тайлов: карта работает и без сервера (file://)
       offlineUrl: "assets/basemap/offline/",
       // элементы сайта поверх карты, под которые не ставим подписи
-      obstacles: "#overlayControl, .theme-toggle.floating, .cross-badge.show, .sources-panel",
+      obstacles: "#overlayControl, .theme-toggle.floating, .cross-badge.show, .sources-panel, .map-group-selection:not([hidden])",
       // ?kg=main — принудительно рисовать в основном потоке (для отладки)
       forceMainThread: new URLSearchParams(location.search).get("kg") === "main",
       keepAttribution: true
     }
   });
-  map.container.setAttribute("aria-label", "Карта усадеб. Стрелки — перемещение, плюс и минус — масштаб");
+  map.container.setAttribute("aria-label", "Карта усадеб. Стрелки — перемещение, плюс и минус — масштаб. Ctrl и щелчок или перетаскивание — выделение усадеб");
 
   estateLayer = new Kartograf.FeatureLayer({ zIndex: 300 });
-  estateLayer.on("click", e => openEstate(e.feature.data, e));
+  estateLayer.on("click", e => {
+    if (e.selectionModifier) selectMapEstates([e.feature], true);
+    else openEstate(e.feature.data, e);
+  });
   map.addLayer(estateLayer);
   markersGroup = estateLayer;
 
@@ -130,10 +135,55 @@ function initMap() {
   new MutationObserver(() => map.setTheme(currentTheme()))
     .observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
-  map.on("click", () => estateLayer.setSelected(null));
+  map.on("click", e => {
+    if (!e.selectionModifier) setMapEstateSelection(null);
+  });
+  map.on("boxselect", ({ bounds }) => selectMapEstates(estateLayer.featuresInBox(bounds)));
+  document.getElementById("mapGroupSelectionClear").addEventListener("click", () => {
+    clearMapGroupSelection();
+    map.container.focus({ preventScroll: true });
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !document.getElementById("page-map").classList.contains("active") ||
+        document.getElementById("scanModal")?.classList.contains("open")) return;
+    if (!map.cancelBoxSelection()) clearMapGroupSelection();
+  }, { capture: true });
   map.on("basemaperror", () => {
     console.warn("Подложка недоступна: нет папки assets/basemap");
   });
+}
+
+function syncMapGroupSelection() {
+  estateLayer.setSelectedIds(mapGroupSelection);
+  refreshMapTableSelection();
+  document.getElementById("mapGroupSelectionCount").textContent =
+    mapGroupSelection.size ? `Выбрано усадеб: ${mapGroupSelection.size.toLocaleString("ru-RU")}` : "";
+  document.getElementById("mapGroupSelection").hidden = mapGroupSelection.size === 0;
+}
+
+function selectMapEstates(features, toggle = false) {
+  if (!features.length) return;
+  if (!mapGroupSelection.size) {
+    const previous = estateLayer.selectedId;
+    closeSelected();
+    if (estateLayer.byId.has(previous)) mapGroupSelection.add(previous);
+  }
+  for (const { id } of features) {
+    if (toggle && mapGroupSelection.has(id)) mapGroupSelection.delete(id);
+    else mapGroupSelection.add(id);
+  }
+  syncMapGroupSelection();
+}
+
+function clearMapGroupSelection() {
+  if (!mapGroupSelection.size) return;
+  mapGroupSelection.clear();
+  syncMapGroupSelection();
+}
+
+function setMapEstateSelection(id) {
+  clearMapGroupSelection();
+  estateLayer?.setSelected(id);
 }
 
 function initPublishedMapLayers() {
@@ -192,6 +242,13 @@ function renderMap(filtered) {
     }
   });
   estateLayer.setFeatures(features);
+  if (mapGroupSelection.size) {
+    const previousSize = mapGroupSelection.size;
+    for (const id of mapGroupSelection)
+      if (!estateLayer.byId.has(id)) mapGroupSelection.delete(id);
+    if (mapGroupSelection.size !== previousSize) syncMapGroupSelection();
+    return;
+  }
   if (estateLayer.selectedId != null && !estateLayer.byId.has(estateLayer.selectedId)) {
     estateLayer.setSelected(null);
     map.closePopup();
@@ -230,7 +287,7 @@ function estatePopupHtml(item) {
 // Клик/касание по усадьбе: на компьютере — попап у точки,
 // на телефоне — карточка в нижней шторке (попап там мешает).
 function openEstate(item, e) {
-  estateLayer.setSelected(item.id);
+  setMapEstateSelection(item.id);
   if (!isMobileViewport()) {
     const at = e && e.latlng ? e.latlng : estateAnchor(item);
     map.openPopup(at, estatePopupHtml(item), { className: "custom-popup", maxWidth: 300 });

@@ -89,7 +89,7 @@ function focusOnItem(id) {
   if (window.map && window.map.flyTo) {
     window.map.flyTo([item.lat, item.lng], 17, { duration: 1 });
   }
-  if (typeof estateLayer !== "undefined" && estateLayer) estateLayer.setSelected(item.id);
+  setMapEstateSelection(item.id);
   if (typeof showSelected === 'function') showSelected(item);
   
   const searchResults = document.getElementById("searchResults");

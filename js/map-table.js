@@ -6,8 +6,12 @@ const mapTableBatchSize = 64;
 function mapTableColumns() {
   return EstateTable.columns.filter(column => tableState.visible.has(column.key));
 }
+function isMapTableRowSelected(id) {
+  return mapGroupSelection.has(Number(id)) ||
+    (mapTableSelectedId !== null && Number(id) === Number(mapTableSelectedId));
+}
 function mapTableRowHtml(record, columns = mapTableColumns()) {
-  const selected = mapTableSelectedId !== null && Number(record.id) === Number(mapTableSelectedId);
+  const selected = isMapTableRowSelected(record.id);
   return `<tr tabindex="0" data-id="${esc(record.id)}" aria-selected="${selected}"${selected ? ' class="is-selected"' : ''}>${columns.map(column =>
     `<td data-column="${column.key}">${tableCell(record, column)}</td>`).join('')}</tr>`;
 }
@@ -55,6 +59,7 @@ function setMapTable(open) {
 
 function showMapTableRow(row) {
   if (!row) return;
+  clearMapGroupSelection();
   focusOnItem(Number(row.dataset.id));
   selectMapTableRow(Number(row.dataset.id));
 }
@@ -79,8 +84,12 @@ function initMapTable() {
 
 function selectMapTableRow(id) {
   mapTableSelectedId = id;
+  refreshMapTableSelection();
+}
+
+function refreshMapTableSelection() {
   document.querySelectorAll('#mapTableBody tr[data-id]').forEach(row => {
-    const selected = id !== null && Number(row.dataset.id) === Number(id);
+    const selected = isMapTableRowSelected(row.dataset.id);
     row.classList.toggle('is-selected', selected);
     row.setAttribute('aria-selected', String(selected));
   });
