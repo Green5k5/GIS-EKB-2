@@ -1,13 +1,15 @@
 import { fileKind, ignoredReason } from "./import-policy.js";
-import { createSiteEditor } from "./site-editor.js?v=change-grid";
-import { createEstatePreview } from "./editor-table.js?v=change-grid";
-import { escapeHtml as esc } from "./editor-dom.js?v=change-grid";
+import { createSiteEditor } from "./site-editor.js?v=virtual-rows";
+import { createEstatePreview } from "./editor-table.js?v=virtual-rows";
+import { escapeHtml as esc } from "./editor-dom.js?v=virtual-rows";
 ("use strict");
 const $ = (id) => document.getElementById(id);
 const HISTORY_ICON = '<svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#history" width="100%" height="100%"></use></svg>';
 const ROOT = "/api/admin/workspace";
 // Legacy plans have paths relative to the site root, not to /admin/.
 const planImageUrl = (fileUrl) => new URL(fileUrl, location.origin + "/").href;
+const renderedViews = new Set();
+let plotsById = new Map(), overviewRequest, editorRequest, fitMapOnOpen = false;
 let csrf = "",
   data = null,
   map = null,
@@ -103,7 +105,10 @@ function canLeave() {
 function setView(name) {
   if (view === "editor" && name !== view && !siteEditor.canLeave()) return false;
   if (!canLeave()) return false;
-  if (name === view && name === "editor") return true;
+  if (name === view && name === "editor") {
+    if (!editorRequest) showEditor();
+    return true;
+  }
   if (view === "editor") siteEditor.leave();
   document.querySelector(".sidebar").classList.remove("expanded");
   $("mobileMenu").setAttribute("aria-expanded", "false");
@@ -121,7 +126,8 @@ function setView(name) {
     history: "История публикаций",
     editor: "Редактор данных",
   }[name];
-  if (name === "editor" && data) siteEditor.load(data);
+  if (name === "editor") showEditor();
+  else renderActiveView();
   if (name === "map") requestAnimationFrame(() => map?.invalidateSize());
   if (name === "import" && reviewMap)
     requestAnimationFrame(() => reviewMap.invalidateSize());
@@ -154,7 +160,7 @@ function bounds(g) {
   return b;
 }
 function recordGeometry(r) {
-  return data.plots.find((p) => Number(p.id) === Number(r.plotId))?.geometry;
+  return plotsById.get(Number(r.plotId));
 }
 function hasLocation(r) {
   return Boolean(
@@ -228,6 +234,7 @@ function filtered() {
   );
 }
 function renderRecords() {
+  if (!data) return;
   const rows = filtered();
   $("listCount").textContent = rows.length;
   $("recordList").innerHTML = rows.length
@@ -414,10 +421,52 @@ function renderHistory() {
       .join("") ||
     '<div class="empty-list">Здесь появится первая опубликованная версия.</div>';
 }
-async function refresh({ fitMap = false } = {}) {
-  const firstLoad = !data;
-  data = await api("");
-  if (firstLoad && view === "editor") siteEditor.load(data);
+function renderActiveView() {
+  if (!data || renderedViews.has(view)) return;
+  if (view === "map") {
+    renderRecords();
+    renderPlans();
+    renderHistoricalFeatures();
+    if (fitMapOnOpen) {
+      map.invalidateSize();
+      fit();
+      fitMapOnOpen = false;
+    }
+  } else if (view === "layers") {
+    renderLayers();
+  } else if (view === "history") {
+    renderHistory();
+  }
+  renderedViews.add(view);
+}
+function getEditorSnapshot() {
+  if (!editorRequest) {
+    const request = Promise.resolve(overviewRequest).catch(() => {}).then(() => api("?view=editor"));
+    editorRequest = request;
+    request.catch(() => { if (editorRequest === request) editorRequest = undefined; });
+  }
+  return editorRequest;
+}
+async function showEditor({ preserveView = false } = {}) {
+  siteEditor.waitForData();
+  const request = getEditorSnapshot();
+  try {
+    const snapshot = await request;
+    if (view === "editor" && editorRequest === request) siteEditor.load(snapshot, { preserveView });
+  } catch (error) {
+    if (view === "editor" && !editorRequest) siteEditor.waitForData(error.message);
+  }
+}
+async function refresh({ fitMap = false, refreshEditor = true } = {}) {
+  const request = api("?view=overview");
+  overviewRequest = request;
+  editorRequest = undefined;
+  const overview = await request;
+  if (overviewRequest !== request) return;
+  data = overview;
+  plotsById = new Map(data.plots.map(plot => [Number(plot.id), plot.geometry]));
+  renderedViews.clear();
+  fitMapOnOpen ||= fitMap;
   $("recordCount").textContent = $("navCount").textContent =
     data.records.length;
   $("plotCount").textContent = data.records.filter((r) =>
@@ -441,13 +490,8 @@ async function refresh({ fitMap = false } = {}) {
   $("publishState").textContent = data.hasChanges
     ? "● Есть изменения для публикации"
     : "● Всё опубликовано";
-  renderRecords();
-  renderPlans();
-  renderHistoricalFeatures();
-  renderLayers();
-  renderHistory();
-  if (fitMap) fit();
-  return data;
+  renderActiveView();
+  if (view === "editor" && refreshEditor) await showEditor({ preserveView: true });
 }
 async function boot() {
   const session = await api("/api/admin/session");
@@ -1541,7 +1585,11 @@ $("imageInput").onchange = action(async (e) => {
   e.target.value = "";
 });
 const siteEditor = createSiteEditor($("editorView"), {
-  api, refresh, toast,
+  api, toast,
+  async refresh() {
+    await refresh({ refreshEditor: false });
+    return getEditorSnapshot();
+  },
   openRecord(id) {
     if (setView("map")) openRecord(id);
   },
@@ -1582,7 +1630,6 @@ $("resetButton").onclick = action(async () => {
   dirty = false;
   closeInspector();
   await refresh();
-  if (inEditor) siteEditor.load(data);
   setView("map");
   toast("Карта очищена. Резервная копия сохранена.");
 });

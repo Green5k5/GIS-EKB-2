@@ -8,6 +8,7 @@ function initNavigation() {
       document.querySelectorAll(`.nav-item[data-page="${pg}"]`).forEach(n => n.classList.add("active"));
       document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
       document.getElementById("page-" + pg).classList.add("active");
+      if (pg === "info") renderInfographics();
       closeMobile();
       if (pg !== "map" && typeof setMobileSidebar === "function") setMobileSidebar(false);
 
@@ -84,7 +85,7 @@ function initSearch() {
   });
 }
 
-function showSearchResults(q) {
+function showSearchResults(q, filtered) {
   const res = document.getElementById("searchResults");
   if (!res) return;
   if (!q || q.length < 2) {
@@ -92,8 +93,7 @@ function showSearchResults(q) {
     res.innerHTML = "";
     return;
   }
-  q = q.toLowerCase();
-  const matches = getFiltered().slice(0, 15);
+  const matches = (filtered ?? getFiltered()).slice(0, 15);
   if (!matches.length) {
     res.className = "search-results";
     res.innerHTML = "";

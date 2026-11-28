@@ -1,18 +1,14 @@
 // Загружает опубликованный снимок данных с backend до инициализации приложения.
 // При открытии старого статического файла без сервера оставляет пустой набор с понятной ошибкой.
 var allData = [];
-var ekbPolygons = {};
-var niPolygons = {};
-var uktPolygons = {};
 var publicPlotsById = new Map();
-var publicSettlements = [];
 var publicOverlays = [];
 var publicSite;
 var publicBootstrapError = null;
 
 async function loadPublicData() {
   try {
-    const response = await fetch('/api/public/bootstrap', { headers: { Accept: 'application/json' } });
+    const response = await fetch('/api/public/bootstrap');
     if (!response.ok) throw new Error(`API: ${response.status}`);
     const payload = await response.json();
 
@@ -25,7 +21,7 @@ async function loadPublicData() {
         if (element) element.textContent = (key === "welcomeHelp" ? " " : "") + publicSite.texts[key] + (key === "welcomeIntro" ? " " : "");
       }
     }
-    publicSettlements = payload.settlements || [];
+    const settlementNames = new Map((payload.settlements || []).map(({ id, name }) => [id, name]));
     publicOverlays = (payload.overlays || []).filter(o => o.visible);
     if (typeof vectorLayersData !== 'undefined') {
       vectorLayersData = { fortress: [], rivers: [], streets: [] };
@@ -35,29 +31,15 @@ async function loadPublicData() {
     }
     publicPlotsById = new Map((payload.plots || []).map(plot => [Number(plot.id), plot]));
 
-    allData = (payload.records || []).map(record => {
-      const settlement = publicSettlements.find(item => item.id === record.settlementId);
-      return { ...record, settlement: settlement?.name || record.settlementId };
-    });
+    allData = (payload.records || []).map(record => ({
+      ...record, settlement: settlementNames.get(record.settlementId) || record.settlementId,
+    }));
     const summary = document.getElementById('welcomeDataSummary');
     if (summary) summary.textContent = allData.length
       ? `На карте: ${allData.length.toLocaleString('ru-RU')} усадеб. Поселений: ${new Set(allData.map(r => r.settlementId)).size}.`
       : 'Карта готовится к наполнению.';
 
-    // Совместимый адаптер для текущего «Картографа».
-    // Источник теперь API, а не data-polygons.js.
-    for (const plot of publicPlotsById.values()) {
-      const target = plot.settlementId === 'ekb' ? ekbPolygons : plot.settlementId === 'ni' ? niPolygons : uktPolygons;
-      target[String(plot.legacyKey)] = {
-        coords: plot.geometry.coordinates[0],
-        clat: plot.focusLat,
-        clng: plot.focusLng,
-        plotId: plot.id
-      };
-    }
-
     if (payload.releaseId) document.documentElement.dataset.releaseId = payload.releaseId;
-    if (typeof refreshAreaBounds === 'function') refreshAreaBounds();
   } catch (error) {
     publicBootstrapError = error;
     console.error('Не удалось загрузить опубликованные данные:', error);

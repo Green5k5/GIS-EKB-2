@@ -306,8 +306,26 @@
   max-height: clamp(360px, calc(100dvh - 405px), 720px);
   border: 1px solid var(--edit-line);
   border-radius: 9px;
+  overflow-anchor: none;
 }
 .editor-table #dsTable { min-width: 1320px; }
+.editor-table #dsTable.editor-virtual-table { table-layout: fixed; }
+.editor-virtual-table tr[data-record-id] { height: var(--editor-row-height); }
+.editor-table #dsTable.editor-virtual-table td:not(.is-editable) { padding-block: 8px; }
+.editor-table #dsTable.editor-virtual-table .editor-spacer-row td {
+  border: 0;
+  padding: 0;
+  position: static;
+}
+.editor-virtual-table .editor-grid-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.editor-table #dsTable.editor-virtual-table tr[data-record-id] td:not(.is-editing, .is-dirty) { background: var(--white); }
+.editor-table #dsTable.editor-virtual-table tr.editor-alternate-row td:not(.is-editing, .is-dirty) { background: var(--bg); }
+.editor-table #dsTable.editor-virtual-table tr[data-record-id]:hover td:not(.is-editing, .is-dirty) { background: var(--accent-bg); }
 .editor-table #dsTable th { background: #eee8db; }
 .editor-table #dsTable th:first-child, .editor-table #dsTable td:first-child {
   min-width: 72px;

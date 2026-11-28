@@ -1,17 +1,31 @@
 <?php
 declare(strict_types=1);
 
-function currentWorkspace(): array
+function currentWorkspace(string $view = ''): array
 {
     $current = snapshot();
     $latest = one('SELECT snapshot_json FROM releases ORDER BY id DESC LIMIT 1');
-    $published = $latest ? decode($latest['snapshot_json']) : [];
-    $draft = decode(encode($current));
+    $serialized = encode($current);
+    $matchesRelease = $latest && $latest['snapshot_json'] === $serialized;
+    $published = !$latest || $matchesRelease ? [] : decode($latest['snapshot_json']);
+    $draft = $latest && !$matchesRelease ? decode($serialized) : [];
+    $summary = [
+        'hasChanges'=>!$latest || (!$matchesRelease && $published != $draft),
+        'releases'=>all('SELECT id,created_at AS createdAt,note FROM releases ORDER BY id DESC LIMIT 30'),
+        'importProcessor'=>'browser',
+    ];
+    if ($view === 'overview') {
+        unset($current['content'], $current['glossary']);
+        foreach ($current['records'] as &$record) unset($record['sourceData']);
+        unset($record);
+        return [...$current, ...$summary];
+    }
+    $draft = $matchesRelease ? [] : ($latest ? $draft : decode($serialized));
     $publishedRecords = array_column($published['records'] ?? [], null, 'id');
     $publishedPlots = array_column($published['plots'] ?? [], null, 'id');
-    $draftPlots = array_column($draft['plots'], null, 'id');
+    $draftPlots = array_column($draft['plots'] ?? [], null, 'id');
     $changedRecordFields = [];
-    foreach ($draft['records'] as $row) {
+    foreach ($draft['records'] ?? [] as $row) {
         $previous = $publishedRecords[$row['id']] ?? [];
         $plotId = $row['plotId'];
         $changedGeometry = $plotId !== null &&
@@ -20,16 +34,16 @@ function currentWorkspace(): array
         if ($changedGeometry) $fields['geometry'] = null;
         if ($fields) $changedRecordFields[$row['id']] = $fields;
     }
-    return [
-        ...$current,
-        'hasChanges'=>!$latest || $published != $draft,
+    $editor = [
         'changedRecordIds'=>array_keys($changedRecordFields),
         'changedRecordFields'=>(object) $changedRecordFields,
         'revision'=>revision(),
         'site'=>siteConfiguration($current),
-        'releases'=>all('SELECT id,created_at AS createdAt,note FROM releases ORDER BY id DESC LIMIT 30'),
-        'importProcessor'=>'browser',
     ];
+    if ($view === 'editor') {
+        return ['records'=>$current['records'], 'settlements'=>$current['settlements'], ...$editor];
+    }
+    return [...$current, ...$summary, ...$editor];
 }
 
 function unpublishedRecordFields(array $row, array $previous): array
@@ -135,7 +149,10 @@ function batchOperation(string $id, string $action, string $file, string $method
 
 function workspace(string $route, string $method): never
 {
-    if ($route === '' && $method === 'GET') respond(currentWorkspace());
+    if ($route === '' && $method === 'GET') {
+        $view = $_GET['view'] ?? '';
+        respondCompressed(currentWorkspace(is_string($view) ? $view : ''));
+    }
     if ($route === '/image.png' && $method === 'GET') downloadImage($_GET['fileUrl'] ?? '', $_GET['name'] ?? 'План');
     if ($route === '/images/copy' && $method === 'POST') respond(copyImage(jsonBody()['fileUrl'] ?? ''), 201);
     if ($route === '/image' && $method === 'POST') respond(newImage(), 201);

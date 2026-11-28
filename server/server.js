@@ -3,6 +3,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import * as XLSX from 'xlsx';
 import { URL } from 'node:url';
 import { loadEnv } from './env.js';
@@ -19,10 +21,25 @@ const adminKey = process.env.ADMIN_KEY || '';
 const sessionTtlMs = Number(process.env.SESSION_TTL_HOURS || 12) * 3600_000;
 const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
 const sessions = new Map();
+const gzipBody = promisify(gzip);
 
 function json(res, status, data, headers = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.end(body);
+}
+async function compressedJson(req, res, data, headers = {}) {
+  const json = JSON.stringify(data);
+  const acceptsGzip = (req.headers['accept-encoding'] || '').split(',').some(encoding => {
+    const [name, quality] = encoding.trim().toLowerCase().split(';').map(value => value.trim());
+    return name === 'gzip' && (quality === undefined || /^q\s*=\s*(?:0\.\d*[1-9]\d*|1(?:\.0*)?)$/.test(quality));
+  });
+  const body = acceptsGzip ? await gzipBody(json, { level: 1 }) : Buffer.from(json);
+  res.writeHead(200, {
+    'Cache-Control': 'no-store', Vary: 'Accept-Encoding', ...headers,
+    ...(acceptsGzip ? { 'Content-Encoding': 'gzip' } : {}),
+    'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length,
+  });
   res.end(body);
 }
 function sessionCookies(token, csrf, maxAge) {
@@ -42,7 +59,23 @@ function mutationAllowed(req){
 async function body(req){ let s=''; for await(const chunk of req) s+=chunk; return s ? JSON.parse(s) : {}; }
 function rowRecord(x){ return {...x}; }
 function snapshot(){ return makeSnapshot(db); }
-function publicSnapshot(){ const r=db.prepare('SELECT id,snapshot_json FROM releases ORDER BY id DESC LIMIT 1').get(); if(!r) return {...snapshot(),releaseId:null}; const s=JSON.parse(r.snapshot_json); s.releaseId=r.id; return s; }
+async function publicBootstrap(req, res) {
+  const release = db.prepare('SELECT id,snapshot_json FROM releases ORDER BY id DESC LIMIT 1').get();
+  const headers = { 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' };
+  if (release) {
+    const hash = crypto.createHash('sha256').update(release.snapshot_json).digest('hex');
+    const tag = `"node-bootstrap-1-${release.id}-${hash}"`;
+    headers.ETag = 'W/' + tag;
+    headers['Cache-Control'] = 'public, no-cache';
+    const validators = (req.headers['if-none-match'] || '').split(',').map(value => value.trim());
+    if (validators.some(value => value === '*' || value === tag || value === headers.ETag)) {
+      res.writeHead(304, headers).end();
+      return;
+    }
+  }
+  const data = release ? JSON.parse(release.snapshot_json) : snapshot();
+  await compressedJson(req, res, { ...data, releaseId: release?.id ?? null, site: siteConfiguration(data) }, headers);
+}
 function adminStats(){ return {records:db.prepare("SELECT COUNT(*) n FROM records WHERE status='active'").get().n,plots:db.prepare("SELECT COUNT(*) n FROM plots WHERE status='active'").get().n,settlements:db.prepare("SELECT COUNT(*) n FROM settlements WHERE active=1").get().n,releases:db.prepare('SELECT COUNT(*) n FROM releases').get().n}; }
 
 function requireAuth(req,res){ const s=sessionFrom(req); if(!s){ json(res,401,{error:'AUTH_REQUIRED'}); return null; } return s; }
@@ -108,7 +141,7 @@ const server=http.createServer(async (req,res)=>{
     if(url.pathname.startsWith('/api/admin/')){
       const s=requireAuth(req,res); if(!s)return;
       if(['POST','PATCH','DELETE'].includes(req.method)) { const c=parseCookies(req); if(!mutationAllowed(req) || c.gis_csrf !== s.csrf || req.headers['x-csrf-token'] !== s.csrf){ json(res,403,{error:'CSRF'}); return; } }
-      if(await workspaceRoute(req,res,url,{db,json,snapshot})) return;
+      if(await workspaceRoute(req,res,url,{db,json,snapshot,compressedJson})) return;
       if(url.pathname==='/api/admin/stats' && req.method==='GET'){ json(res,200,adminStats()); return; }
       if(url.pathname==='/api/admin/records' && req.method==='GET'){
         const q=(url.searchParams.get('q')||'').trim(); const settlement=url.searchParams.get('settlement')||''; const limit=Math.min(Number(url.searchParams.get('limit')||100),500); const offset=Math.max(Number(url.searchParams.get('offset')||0),0);
@@ -160,7 +193,10 @@ const server=http.createServer(async (req,res)=>{
       if(url.pathname==='/api/admin/preview' && req.method==='GET'){json(res,200,snapshot());return;}
       json(res,404,{error:'ADMIN_ROUTE_NOT_FOUND'}); return;
     }
-    if(url.pathname==='/api/public/bootstrap' && req.method==='GET'){ const snap=publicSnapshot(); json(res,200,{...snap,site:siteConfiguration(snap)},{'ETag':`"release-${snap.releaseId||0}"`}); return; }
+    if (url.pathname === '/api/public/bootstrap' && req.method === 'GET') {
+      await publicBootstrap(req, res);
+      return;
+    }
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (url.pathname === '/admin' || url.pathname === '/admin/') {
         if (serveFile(req, res, 'server/admin/index.html')) return;

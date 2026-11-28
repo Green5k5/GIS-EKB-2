@@ -134,8 +134,11 @@ function initMap() {
   map.on("basemaperror", () => {
     console.warn("Подложка недоступна: нет папки assets/basemap");
   });
+}
 
+function initPublishedMapLayers() {
   initOverlay(publicOverlays.map(o => ({...o, url:o.fileUrl})));
+  window.initHistoricalLayers();
 
   const initialSettlement = new URLSearchParams(window.location.search).get("settlement");
   if (initialSettlement && SETTLEMENT_BOUNDS[initialSettlement]) {

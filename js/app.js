@@ -6,10 +6,10 @@ function update() {
   renderMap(filtered);
   renderMapTable(filtered);
   if (mapTableSelectedId !== null && !filtered.some(item => Number(item.id) === Number(mapTableSelectedId))) closeSelected();
-  showSearchResults(searchQuery);
+  showSearchResults(searchQuery, filtered);
   updateStats(filtered);
   renderDatabaseMapFilter(filtered);
-  if (typeof renderInfographics === "function") renderInfographics();
+  if (document.getElementById("page-info")?.classList.contains("active")) renderInfographics();
 
   // Filtering redraws the data and preserves the user's current map view.
 }
@@ -42,9 +42,9 @@ function getResponsiveFitOptions(maxZoom) {
 }
 
 // Инициализация приложения
-function initApp() {
+function initApp(fitInitialView = true) {
   initFiltersState();
-  initMap();
+  initPublishedMapLayers();
   initNavigation();
   initBurger();
   initSearch();
@@ -59,7 +59,7 @@ function initApp() {
 
   // Стартовый вид: все усадьбы в кадре, без анимации
   if (window.map) window.map.invalidateSize();
-  fitToEstates(14, false);
+  if (fitInitialView) fitToEstates(14, false);
 }
 
 // Переключение тёмной темы
@@ -94,8 +94,14 @@ function initThemeToggle() {
 
 // Запуск приложения после загрузки DOM
 document.addEventListener("DOMContentLoaded", async () => {
-  await loadPublicData();
+  const dataReady = loadPublicData();
+  initMap();
+  let movedBeforeData = false;
+  const markMovement = () => { movedBeforeData = true; };
+  window.map.on("move", markMovement);
+  await dataReady;
+  window.map.off("move", markMovement);
   if (publicBootstrapError) return;
   refreshAreaBounds();
-  initApp();
+  initApp(!movedBeforeData);
 });

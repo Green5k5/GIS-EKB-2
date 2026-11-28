@@ -5,8 +5,14 @@ import vm from 'node:vm';
 
 function setup() {
   const elements = new Map();
+  const frames = new Map();
+  let frameId = 0;
   const element = id => {
-    if (!elements.has(id)) elements.set(id, { hidden: false, value: '', innerHTML: '', textContent: '', classList: { toggle() {}, remove() {} }, setAttribute() {} });
+    if (!elements.has(id)) elements.set(id, {
+      hidden: false, value: '', innerHTML: '', textContent: '',
+      classList: { toggle() {}, remove() {} }, setAttribute() {},
+      insertAdjacentHTML(_position, content) { this.innerHTML += content; },
+    });
     return elements.get(id);
   };
   const context = vm.createContext({
@@ -17,13 +23,38 @@ function setup() {
       { id: 3, num: '13', surname: 'Иванов', settlement: 'Уктус', area_sazh: 300 },
     ],
     FILTERS: [{ key: 'settlement' }], window: {},
+    requestAnimationFrame(callback) { frames.set(++frameId, callback); return frameId; },
+    cancelAnimationFrame(id) { frames.delete(id); },
     document: { addEventListener() {}, getElementById: element, querySelectorAll: () => [] },
     update() {}, esc: String, formatNum: String, formatArchiveSource: String,
   });
   for (const file of ['utils', 'filters', 'table-model', 'table', 'map-table']) vm.runInContext(fs.readFileSync(`js/${file}.js`, 'utf8'), context);
   vm.runInContext('initFiltersState(); mapTableOpen = true;', context);
-  return { context, element, run: code => vm.runInContext(code, context) };
+  return { context, element, run: code => vm.runInContext(code, context),
+    flushFrames() {
+      while (frames.size) {
+        const [id, callback] = frames.entries().next().value;
+        frames.delete(id);
+        callback();
+      }
+    },
+  };
 }
+
+test('map table replaces pending batches and highlights a row appended after selection', () => {
+  const { run, element, flushFrames } = setup();
+  run(`
+    allData = Array.from({length: 140}, (_, index) => ({id: index + 1, num: String(index + 1)}));
+    renderMapTable(allData);
+  `);
+  const body = element('mapTableBody');
+  assert.equal((body.innerHTML.match(/data-id=/g) || []).length, 64);
+  run('renderMapTable(allData.slice(65)); selectMapTableRow(140);');
+  flushFrames();
+  assert.equal((body.innerHTML.match(/data-id=/g) || []).length, 75);
+  assert.doesNotMatch(body.innerHTML, /data-id="1"/);
+  assert.match(body.innerHTML, /data-id="140" aria-selected="true"/);
+});
 
 test('map table uses the exact search and sidebar selection, including zero results', () => {
   const { run, element } = setup();

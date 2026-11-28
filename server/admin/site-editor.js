@@ -1,7 +1,7 @@
-import { button, el, entryChanged, fieldChanged, formatNumber, glyph, loadEditorStyles, splitLines, switchInput } from "./editor-dom.js?v=change-grid";
-import { changedEstateColumns, createEstateEditor, isExtraColumn, jsonRecordFields, mergeExtraColumnEdits, numericRecordFields, recordFieldLabel, recordFieldText, withExtraColumns } from "./editor-table.js?v=change-grid";
-import { createGlossaryEditor } from "./editor-glossary.js?v=bulk-table";
-import { createMapFilterEditor, movedFilters } from "./editor-filters.js?v=bulk-table";
+import { button, el, entryChanged, fieldChanged, formatNumber, glyph, loadEditorStyles, splitLines, switchInput } from "./editor-dom.js?v=virtual-rows";
+import { changedEstateColumns, createEstateEditor, isExtraColumn, jsonRecordFields, mergeExtraColumnEdits, numericRecordFields, recordFieldLabel, recordFieldText, withExtraColumns } from "./editor-table.js?v=virtual-rows";
+import { createGlossaryEditor } from "./editor-glossary.js?v=virtual-rows";
+import { createMapFilterEditor, movedFilters } from "./editor-filters.js?v=virtual-rows";
 
 const sections = {
   records: { title: "Таблица усадеб", short: "Усадьбы", icon: "table", note: "Нажмите на ячейку, чтобы изменить значение." },
@@ -27,7 +27,7 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
 
   const panel = el("div", "editor-panel");
   panel.hidden = true;
-  let stylesReady = false;
+  let stylesReady = false, waitingForData = false;
   const command = el("div", "editor-command");
   const tabs = el("nav", "editor-tabs");
   tabs.setAttribute("aria-label", "Разделы редактора данных");
@@ -95,7 +95,7 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
   });
 
   let snapshot, glossaryRows, filterRows, area, tableFilters, publishedTableFilters;
-  let recordsById, settlementsById, draftRecordIds, publishedDifferences;
+  let recordsById, settlementsById, draftRecordIds, publishedDifferences, currentRecords;
   let section = "records", saving = false, uploads = 0, reloadNeeded = false;
   let inertBeforeExpand = [];
   const recordChanges = new Map();
@@ -114,7 +114,7 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
     }
     return editedRecords.get(id);
   };
-  const getRecords = () => Array.from(recordsById.keys(), getRecord);
+  const getRecords = () => currentRecords ??= Array.from(recordsById.keys(), getRecord);
   const getHighlights = (record, includePublished) => {
     const original = recordsById.get(record.id);
     const pending = recordChanges.get(record.id);
@@ -142,19 +142,21 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
   });
 
   function reveal() {
-    const ready = stylesReady && Boolean(snapshot);
+    const ready = stylesReady && Boolean(snapshot) && !waitingForData;
     loading.hidden = ready;
     panel.hidden = !ready;
   }
 
   function load(nextSnapshot, { preserveView = false } = {}) {
     table.finishCell();
+    waitingForData = false;
     snapshot = nextSnapshot;
     settlementsById = new Map(snapshot.settlements.map(item => [item.id, item.name]));
     recordsById = new Map(snapshot.records.map(record => [record.id, withExtraColumns({
       ...record, settlement: settlementsById.get(record.settlementId) || record.settlementId,
     })]));
     recordChanges.clear();
+    currentRecords = undefined;
     draftRecordIds = new Set(snapshot.changedRecordIds || []);
     publishedDifferences = snapshot.changedRecordFields || {};
     editedRecords.clear();
@@ -191,6 +193,7 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
     if (Object.keys(changes).length) recordChanges.set(id, changes);
     else recordChanges.delete(id);
     editedRecords.delete(id);
+    currentRecords = undefined;
   }
 
   function changeRecord(id, key, value) {
@@ -429,6 +432,11 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
 
   return {
     load, canLeave, hasChanges,
+    waitForData(error) {
+      waitingForData = true;
+      loading.textContent = error || "Загружаем редактор…";
+      reveal();
+    },
     leave() {
       table.finishCell();
       setExpanded(false, false);

@@ -351,6 +351,17 @@ test("workspace: isolated end-to-end import, edits, conflicts, publication, back
     const afterFailures = await call("");
     assert.equal(afterFailures.records[0].notes, row.changes.notes);
     assert.deepEqual(afterFailures.site, draftBefore.site);
+    const overview = await request(root + "?view=overview");
+    assert.equal(overview.response.headers.get("content-encoding"), "gzip");
+    assert.equal(overview.response.headers.get("cache-control"), "no-store");
+    assert.equal(overview.result.site, undefined);
+    assert.equal(overview.result.records[0].sourceData, undefined);
+    assert.deepEqual(overview.result.plots, draftBefore.plots);
+    const editorData = await call("?view=editor");
+    assert.equal(editorData.revision, draftBefore.revision);
+    assert.deepEqual(editorData.records, draftBefore.records);
+    assert.deepEqual(editorData.site, draftBefore.site);
+    assert.equal(editorData.plots, undefined);
     const draftBytes = Buffer.from(JSON.stringify({ revision: draftBefore.revision, site, records: [pendingRecord] }));
     const split = draftBytes.indexOf(Buffer.from(pendingRecord.changes.notes)) + 1;
     assert.ok(split > 1);
@@ -368,9 +379,25 @@ test("workspace: isolated end-to-end import, edits, conflicts, publication, back
     });
     assert.ok(draftResponse.ok, await draftResponse.text());
     assert.equal((await editor({ site })).response.status, 409);
-    assert.deepEqual((await request("/api/public/bootstrap")).result.site, siteBefore.site);
+    const beforePublish = await request("/api/public/bootstrap");
+    assert.deepEqual(beforePublish.result.site, siteBefore.site);
+    const previousTag = beforePublish.response.headers.get("etag");
+    assert.ok(previousTag);
+    assert.equal(beforePublish.response.headers.get("content-encoding"), "gzip");
+    const cached = await fetch(base + "/api/public/bootstrap", {
+      headers: { "If-None-Match": previousTag },
+    });
+    assert.equal(cached.status, 304);
+    assert.equal(await cached.text(), "");
+
     await call("/publish", { method: "POST", body: { note: "Редактор данных" } });
-    const published = (await request("/api/public/bootstrap")).result;
+    const latest = await request("/api/public/bootstrap", {
+      headers: { "If-None-Match": previousTag, "Accept-Encoding": "gzip;q=0" },
+    });
+    assert.equal(latest.response.status, 200);
+    assert.notEqual(latest.response.headers.get("etag"), previousTag);
+    assert.equal(latest.response.headers.get("content-encoding"), null);
+    const published = latest.result;
     assert.deepEqual(published.site.glossary, glossary);
     assert.deepEqual(published.site.filters, site.filters);
     assert.deepEqual(published.site.tableFilters, ["num"]);

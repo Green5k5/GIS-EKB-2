@@ -25,6 +25,28 @@ function respond(mixed $value, int $status = 200): never
     exit;
 }
 
+function respondCompressed(mixed $value, string $cache = 'no-store'): never
+{
+    ini_set('zlib.output_compression', '0');
+    header('Vary: Accept-Encoding');
+    $body = encode($value);
+    foreach (explode(',', $_SERVER['HTTP_ACCEPT_ENCODING'] ?? '') as $encoding) {
+        [$name, $quality] = array_pad(explode(';', strtolower($encoding), 2), 2, null);
+        if (trim($name) === 'gzip' && ($quality === null || preg_match('/^q\s*=\s*(?:0\.\d*[1-9]\d*|1(?:\.0*)?)$/D', trim($quality)))) {
+            $compressed = gzencode($body, 1);
+            if ($compressed !== false) {
+                $body = $compressed;
+                header('Content-Encoding: gzip');
+            }
+            break;
+        }
+    }
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: ' . $cache);
+    echo $body;
+    exit;
+}
+
 function jsonBody(int $limit = 15_000_000): array
 {
     $raw = file_get_contents('php://input', false, null, 0, $limit + 1);
@@ -159,6 +181,19 @@ function admin(string $route, string $method): never
 function publicBootstrap(): never
 {
     $release = one('SELECT id,snapshot_json FROM releases ORDER BY id DESC LIMIT 1');
+    $cache = 'no-store';
+    if ($release) {
+        $cache = 'public, no-cache';
+        $tag = '"php-bootstrap-1-' . $release['id'] . '-' . hash('sha256', $release['snapshot_json']) . '"';
+        header('ETag: W/' . $tag);
+        $validators = array_map('trim', explode(',', $_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        if (array_intersect($validators, ['*', $tag, 'W/' . $tag])) {
+            header('Vary: Accept-Encoding');
+            header('Cache-Control: ' . $cache);
+            http_response_code(304);
+            exit;
+        }
+    }
     $value = $release ? decode($release['snapshot_json']) : snapshot();
     $value['releaseId'] = $release['id'] ?? null;
     $value['site'] = siteConfiguration($value);
@@ -169,8 +204,7 @@ function publicBootstrap(): never
         $record['sourceData'] = (object) ($record['sourceData'] ?? []);
     }
     unset($record);
-    header('ETag: "release-' . ($value['releaseId'] ?? 0) . '"');
-    respond($value);
+    respondCompressed($value, $cache);
 }
 
 function servePublic(string $route, string $method): never

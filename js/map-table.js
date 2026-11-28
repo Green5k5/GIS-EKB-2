@@ -1,11 +1,14 @@
 let mapTableOpen = false;
 let mapTableSelectedId = null;
+let mapTableFrame;
+const mapTableBatchSize = 64;
 
 function mapTableColumns() {
   return EstateTable.columns.filter(column => tableState.visible.has(column.key));
 }
 function mapTableRowHtml(record, columns = mapTableColumns()) {
-  return `<tr tabindex="0" data-id="${esc(record.id)}">${columns.map(column =>
+  const selected = mapTableSelectedId !== null && Number(record.id) === Number(mapTableSelectedId);
+  return `<tr tabindex="0" data-id="${esc(record.id)}" aria-selected="${selected}"${selected ? ' class="is-selected"' : ''}>${columns.map(column =>
     `<td data-column="${column.key}">${tableCell(record, column)}</td>`).join('')}</tr>`;
 }
 function renderMapTable(filtered) {
@@ -16,20 +19,37 @@ function renderMapTable(filtered) {
   document.getElementById('mapTableColumnChoices').innerHTML = EstateTable.columns.map(column =>
     `<label><input type="checkbox" data-map-column="${column.key}" ${tableState.visible.has(column.key) ? 'checked' : ''} ${column.key === 'num' ? 'disabled' : ''}>${esc(column.label)}</label>`).join('');
   document.getElementById('mapTableColumnsSummary').textContent = `Столбцы · ${columns.length}`;
-  document.getElementById('mapTableBody').innerHTML = filtered.map(record => mapTableRowHtml(record, columns)).join('') ||
+  if (mapTableFrame != null) cancelAnimationFrame(mapTableFrame);
+  mapTableFrame = undefined;
+  const body = document.getElementById('mapTableBody');
+  const batch = (start, end) => filtered.slice(start, end).map(record => mapTableRowHtml(record, columns)).join('');
+  let rendered = Math.min(filtered.length, mapTableBatchSize);
+  body.innerHTML = batch(0, rendered) ||
     `<tr><td colspan="${columns.length}" class="map-table-empty">Усадьбы не найдены. Измените поиск или фильтры.</td></tr>`;
-  selectMapTableRow(mapTableSelectedId);
+  function appendRows() {
+    mapTableFrame = undefined;
+    const end = Math.min(rendered + mapTableBatchSize, filtered.length);
+    body.insertAdjacentHTML('beforeend', batch(rendered, end));
+    rendered = end;
+    if (rendered < filtered.length) mapTableFrame = requestAnimationFrame(appendRows);
+  }
+  if (rendered < filtered.length) mapTableFrame = requestAnimationFrame(appendRows);
   document.getElementById('mapTableCount').textContent =
     `Показано: ${filtered.length.toLocaleString('ru-RU')} из ${allData.length.toLocaleString('ru-RU')}`;
 }
 
 function setMapTable(open) {
+  if (mapTableOpen === open) return;
   mapTableOpen = open;
   document.getElementById("mapTablePanel").hidden = !open;
   document.getElementById("mapTableOpen").hidden = open;
   document.getElementById("page-map").classList.toggle("has-map-table", open);
   document.getElementById("mapTableOpen").setAttribute("aria-expanded", String(open));
   if (open) renderMapTable(getFiltered());
+  else if (mapTableFrame != null) {
+    cancelAnimationFrame(mapTableFrame);
+    mapTableFrame = undefined;
+  }
   if (window.map) window.map.invalidateSize();
 }
 

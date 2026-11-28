@@ -1,4 +1,4 @@
-import { button, el, escapeHtml, field, formatNumber, glyph, loadEditorStyles, searchBox, selectInput, textInput } from "./editor-dom.js?v=change-grid";
+import { button, el, escapeHtml, field, formatNumber, glyph, loadEditorStyles, searchBox, selectInput, textInput } from "./editor-dom.js?v=virtual-rows";
 
 export const jsonRecordFields = ["extra", "sourceData"];
 export const numericRecordFields = ["area_sazh", "lat", "lng"];
@@ -23,6 +23,9 @@ const extraByKey = new Map(extraColumns.map(column => [column.key, column.label]
 const headerKey = label => EstateTable.normalize(label).replace(/\s+/g, " ")
   .replace(/ \((?:если указано|действующий \/ отставной)\)$/, "");
 const facetBatchSize = 100;
+const rowHeight = 76;
+const overscan = 8;
+const columnWidths = { num: 72, owner: 228, street: 228, soslovie: 167, source: 200, map: 76 };
 
 function draftObject(value, original) {
   if (typeof value !== "string") return value ?? original;
@@ -215,8 +218,9 @@ export function createEstatePreview(host) {
 
 export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChanges, getHighlights, isChanged, changeRecord, changeRecords, openRecord }) {
   let query = "", city = "", sort = null, filterColumn = null, activeCell, searchTimer;
-  let visibleCount = 0, recordCount = 0, lastMarkup;
+  let visibleCount = 0, recordCount = 0, renderedView, rowFrame;
   let visibleColumns = defaultColumns();
+  const renderedRows = new Map();
   const filters = new Map();
   const block = el("section", "estate-table-section editor-table");
   const toolbar = el("div", "editor-table-toolbar");
@@ -291,8 +295,14 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
   wrap.setAttribute("aria-label", "Редактируемая таблица усадеб");
   const table = el("table", "ds-table");
   table.id = "dsTable";
+  table.classList.add("editor-virtual-table");
+  table.style.setProperty("--editor-row-height", rowHeight + "px");
+  const colgroup = el("colgroup");
+  table.append(colgroup);
   const head = table.createTHead();
   const body = table.createTBody();
+  const topSpacer = spacerRow(), bottomSpacer = spacerRow();
+  const rowTemplate = document.createElement("template");
   const mapIcon = glyph("external").outerHTML;
   body.onclick = event => {
     const control = event.target.closest(".editor-cell, .editor-map-link");
@@ -306,6 +316,9 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     const column = columnsByKey.get(cell.dataset.column);
     startCell(cell, getRecord(id), column, fieldsByColumn.get(column.key));
   };
+  wrap.addEventListener("scroll", scheduleWindow, { passive: true });
+  wrap.addEventListener("keydown", moveBetweenWindows);
+  new ResizeObserver(scheduleWindow).observe(wrap);
   wrap.append(table);
   const range = el("p", "editor-table-count");
   range.setAttribute("role", "status");
@@ -554,23 +567,33 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
 
   function finishCell() {
     if (!activeCell) return;
-    const { cell, id, column, focusOnClose } = activeCell;
+    const { cell, id, focusOnClose } = activeCell;
+    const row = cell.parentElement;
     activeCell = null;
     document.removeEventListener("pointerdown", closeCellOnClickOutside, true);
     if (changedOnly.checked && !isChanged(id)) {
-      cell.parentElement.remove();
-      if (--visibleCount === 0) body.innerHTML = emptyRows();
+      row.remove();
+      renderedRows.delete(id);
+      renderedView.rows = renderedView.rows.filter(record => record.id !== id);
+      renderedView.start = -1;
+      visibleCount = renderedView.rows.length;
       updateRowCount();
       if (focusOnClose) wrap.focus({ preventScroll: true });
+      scheduleWindow();
     } else {
       const record = getRecord(id);
       const highlights = getHighlights(record, changedOnly.checked);
-      for (const item of cell.parentElement.cells) item.classList.toggle("is-dirty", highlights?.has(item.dataset.column) || false);
+      for (const item of row.cells) {
+        const key = item.dataset.column;
+        item.classList.toggle("is-dirty", highlights?.has(key) || false);
+        if (key !== "map") item.innerHTML = cellContent(record, columnsByKey.get(key));
+      }
       cell.classList.remove("is-editing");
-      cell.innerHTML = cellContent(record, column);
+      renderedRows.get(id).record = record;
+      const index = renderedView.rows.findIndex(item => item.id === id);
+      if (index !== -1) renderedView.rows[index] = record;
       if (focusOnClose) cell.firstElementChild?.focus({ preventScroll: true });
     }
-    lastMarkup = undefined;
   }
 
   function startCell(cell, record, column, keys) {
@@ -578,7 +601,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     const id = record.id;
     const before = getChanges(id);
     const originals = Object.fromEntries(keys.map(key => [key, before?.[key]]));
-    activeCell = { cell, id, column };
+    activeCell = { cell, id };
     document.addEventListener("pointerdown", closeCellOnClickOutside, true);
     cell.classList.add("is-editing");
     const group = el("div", "editor-cell-fields");
@@ -631,7 +654,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
 
   function cellContent(record, column) {
     const text = escapeHtml(cellText(record, column));
-    if (!fieldsByColumn.get(column.key).length) return text;
+    if (!fieldsByColumn.get(column.key).length) return `<span class="editor-grid-text">${text}</span>`;
     return `<button type="button" class="editor-button editor-cell"
       aria-label="${escapeHtml(column.label)}, ${text}. Изменить"><span>${text}</span></button>`;
   }
@@ -707,24 +730,122 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
       : `Найдено: ${formatNumber(visibleCount)} из ${formatNumber(recordCount)}`;
   }
 
-  function renderRows(rows, keepRowPosition) {
-    const top = wrap.scrollTop, left = wrap.scrollLeft;
-    const shown = columns.filter(column => visibleColumns.has(column.key));
-    const markup = rows.map(record => {
-      const highlights = getHighlights(record, changedOnly.checked);
-      const cells = shown.map(column => `<td data-column="${column.key}" class="${cellClasses(column, highlights)}">${cellContent(record, column)}</td>`).join("");
-      const mapLabel = escapeHtml(`Усадьба № ${record.num} на карте`);
-      return `<tr data-record-id="${Number(record.id)}">${cells}<td data-column="map" class="${highlights?.has("map") ? "is-dirty" : ""}">
-        <button type="button" class="editor-button editor-icon-button editor-quiet editor-map-link"
-          aria-label="${mapLabel}" title="${mapLabel}">${mapIcon}</button></td></tr>`;
-    }).join("") || emptyRows();
-    if (markup !== lastMarkup) {
-      body.innerHTML = markup;
-      lastMarkup = markup;
+  function createRow(record) {
+    const highlights = getHighlights(record, renderedView.includePublished);
+    const cells = renderedView.shown.map(column => `<td data-column="${column.key}" class="${cellClasses(column, highlights)}">${cellContent(record, column)}</td>`).join("");
+    const mapLabel = escapeHtml(`Усадьба № ${record.num} на карте`);
+    rowTemplate.innerHTML = `<tr data-record-id="${Number(record.id)}">${cells}<td data-column="map" class="${highlights?.has("map") ? "is-dirty" : ""}">
+      <button type="button" class="editor-button editor-icon-button editor-quiet editor-map-link"
+        aria-label="${mapLabel}" title="${mapLabel}">${mapIcon}</button></td></tr>`;
+    return rowTemplate.content.firstElementChild;
+  }
+
+  function spacerRow() {
+    const row = el("tr", "editor-spacer-row");
+    row.setAttribute("aria-hidden", "true");
+    row.insertCell();
+    return row;
+  }
+
+  function scheduleWindow() {
+    if (rowFrame != null || !renderedView) return;
+    rowFrame = requestAnimationFrame(() => {
+      rowFrame = undefined;
+      if (block.isConnected && wrap.clientHeight) renderWindow(wrap.scrollTop);
+    });
+  }
+
+  function renderWindow(scrollTop) {
+    const view = renderedView;
+    let first = Math.min(Math.floor(scrollTop / rowHeight), Math.max(0, view.rows.length - 1));
+    const pageSize = Math.ceil(Math.max(wrap.clientHeight, 360) / rowHeight);
+    let start = Math.max(0, first - overscan);
+    let end = Math.min(view.rows.length, first + pageSize + overscan);
+    if (view.start === start && view.end === end) return;
+    if (activeCell && !view.rows.slice(start, end).some(record => record.id === activeCell.id)) {
+      finishCell();
+      first = Math.min(first, Math.max(0, view.rows.length - 1));
+      start = Math.max(0, first - overscan);
+      end = Math.min(view.rows.length, first + pageSize + overscan);
     }
+    view.start = start;
+    view.end = end;
+    table.setAttribute("aria-rowcount", String(view.rows.length + 1));
+    if (!view.rows.length) {
+      body.innerHTML = emptyRows();
+      renderedRows.clear();
+      return;
+    }
+    if (!topSpacer.isConnected) body.replaceChildren(topSpacer, bottomSpacer);
+    const wanted = new Map(view.rows.slice(start, end).map(record => [record.id, record]));
+    const focusedRow = table.getRootNode().activeElement?.closest("tr[data-record-id]");
+    for (const [id, entry] of renderedRows) {
+      if (wanted.get(id) === entry.record) continue;
+      if (entry.element === focusedRow) wrap.focus({ preventScroll: true });
+      entry.element.remove();
+      renderedRows.delete(id);
+    }
+    let previous = topSpacer;
+    for (let index = start; index < end; index++) {
+      const record = view.rows[index];
+      if (!renderedRows.has(record.id)) renderedRows.set(record.id, { record, element: createRow(record) });
+      const row = renderedRows.get(record.id).element;
+      row.setAttribute("aria-rowindex", String(index + 2));
+      row.classList.toggle("editor-alternate-row", index % 2 === 1);
+      if (row !== previous.nextElementSibling) previous.after(row);
+      previous = row;
+    }
+    topSpacer.cells[0].style.height = (start * rowHeight) + "px";
+    bottomSpacer.cells[0].style.height = ((view.rows.length - end) * rowHeight) + "px";
+  }
+
+  function moveBetweenWindows(event) {
+    if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+    const row = event.target.closest("tr[data-record-id]");
+    if (!row) return;
+    const direction = event.shiftKey ? -1 : 1;
+    const edge = event.shiftKey ? renderedView.start : renderedView.end - 1;
+    const index = Number(row.getAttribute("aria-rowindex")) - 2;
+    if (index !== edge) return;
+    const controls = row.querySelectorAll("button, input, textarea, select");
+    const control = event.shiftKey ? controls[0] : controls[controls.length - 1];
+    const next = renderedView.rows[index + direction];
+    if (!next || event.target !== control) return;
+    event.preventDefault();
+    finishCell();
+    const nextIndex = renderedView.rows.findIndex(record => record.id === next.id);
+    wrap.scrollTop = nextIndex * rowHeight;
+    renderWindow(wrap.scrollTop);
+    const targets = renderedRows.get(next.id)?.element.querySelectorAll("button");
+    (event.shiftKey ? targets?.[targets.length - 1] : targets?.[0])?.focus();
+  }
+
+  function renderRows(rows, keepRowPosition) {
+    const previousTop = wrap.scrollTop, left = wrap.scrollLeft;
+    const shown = columns.filter(column => visibleColumns.has(column.key));
+    const includePublished = changedOnly.checked;
+    const sameColumns = renderedView && renderedView.shown.length === shown.length &&
+      renderedView.shown.every((column, index) => column === shown[index]);
+    if (!sameColumns || renderedView.includePublished !== includePublished) {
+      const widths = [...shown.map(column => columnWidths[column.key] ?? 132), columnWidths.map];
+      colgroup.replaceChildren(...widths.map(width => {
+        const col = el("col");
+        col.style.width = width + "px";
+        return col;
+      }));
+      table.style.minWidth = widths.reduce((sum, width) => sum + width, 0) + "px";
+      topSpacer.cells[0].colSpan = bottomSpacer.cells[0].colSpan = widths.length;
+      body.replaceChildren();
+      renderedRows.clear();
+    }
+    const top = keepRowPosition
+      ? Math.min(previousTop, Math.max(0, rows.length * rowHeight + head.offsetHeight - wrap.clientHeight)) : 0;
+    renderedView = { rows, shown, includePublished };
     visibleCount = rows.length;
     updateRowCount();
-    wrap.scrollTo(left, keepRowPosition ? top : 0);
+    renderWindow(top);
+    if (wrap.scrollTop !== top) wrap.scrollTop = top;
+    if (wrap.scrollLeft !== left) wrap.scrollLeft = left;
   }
 
   return {

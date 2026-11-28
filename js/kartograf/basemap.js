@@ -125,7 +125,7 @@
       this.opts = opts;
       this.theme = map.theme;
       this.tiles = new Map();         // "z/x/y" -> запись
-      this.labels = new Map();        // "dz/dx/dy" -> [подписи] | "loading"
+      this.labels = new Map();        // "dz/dx/dy" -> [подписи] | обработчик запроса
       this.inflight = 0;
       this.nextId = 1;
       this.requests = new Map();      // id -> запись тайла
@@ -197,47 +197,76 @@
     _startWorkers() {
       const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
       const url = this.opts.workerUrl;
-      const useMain = () => {
-        this.workers.forEach(w => w.terminate());
-        const mw = new MainThreadRenderer(this.offline ? (m => this.offline.get(m.dz, m.dx, m.dy)) : null);
-        mw.inflight = 0;
-        mw.onmessage = e => this._onMessage(e.data, mw);
-        this.workers = [mw];
-        this.mode = "main";
-      };
       this.workers = [];
       return new Promise(resolve => {
-        let settled = false, ok = 0;
-        const done = (good) => {
-          if (settled) return;
-          settled = true;
-          if (!good) useMain(); else this.mode = "worker";
+        const pending = new Set();
+        let timeout;
+        const useMain = () => {
+          const mw = new MainThreadRenderer(this.offline ? m => this.offline.get(m.dz, m.dx, m.dy) : null);
+          mw.inflight = 0;
+          mw.onmessage = e => this._onMessage(e.data, mw);
+          this.workers = [mw];
+          this.mode = "main";
           resolve();
+          this.map.requestRender();
         };
-        if (!url || typeof Worker === "undefined" || this.opts.forceMainThread || this.offline) { done(false); return; }
-        try {
-          for (let i = 0; i < n; i++) {
-            const w = new Worker(url);
-            w.inflight = 0;
-            w.onmessage = e => {
-              if (e.data.type === "ready") {
-                if (!e.data.ok) done(false);
-                else if (++ok === n) done(true);
-                return;
-              }
-              this._onMessage(e.data, w);
-            };
-            w.onerror = () => done(false);
-            w.postMessage({ type: "init" });
-            this.workers.push(w);
+        const fail = worker => {
+          pending.delete(worker);
+          worker.terminate();
+          const index = this.workers.indexOf(worker);
+          if (index !== -1) {
+            this.workers.splice(index, 1);
+            for (const [id, rec] of this.requests) {
+              if (rec.worker === worker) this._onMessage({ id, error: true }, worker);
+            }
+            for (const [key, handler] of this.labels) if (handler === worker) this.labels.delete(key);
+            this.ready = this.workers.length > 0;
           }
-        } catch (err) {
-          done(false);
+          if (!pending.size) {
+            clearTimeout(timeout);
+            if (!this.workers.length) {
+              useMain();
+              this.ready = true;
+            }
+          }
+        };
+        if (!url || typeof Worker === "undefined" || this.opts.forceMainThread || this.offline) {
+          useMain();
           return;
         }
-        setTimeout(() => done(ok > 0 ? true : false), 4000);
-      }).then(() => {
-        if (this.mode === "worker") this.workers = this.workers.filter(Boolean);
+        for (let i = 0; i < n; i++) {
+          let worker;
+          try {
+            worker = new Worker(url);
+            worker.postMessage({ type: "init" });
+          } catch {
+            worker?.terminate();
+            break;
+          }
+          pending.add(worker);
+          worker.inflight = 0;
+          worker.onerror = () => fail(worker);
+          worker.onmessage = ({ data }) => {
+            if (data.type !== "ready") {
+              this._onMessage(data, worker);
+              return;
+            }
+            if (!pending.has(worker)) return;
+            if (!data.ok) {
+              fail(worker);
+              return;
+            }
+            pending.delete(worker);
+            if (!pending.size) clearTimeout(timeout);
+            this.workers.push(worker);
+            this.mode = "worker";
+            this.ready = true;
+            resolve();
+            this.map.requestRender();
+          };
+        }
+        if (pending.size) timeout = setTimeout(() => pending.forEach(fail), 4000);
+        else useMain();
       });
     }
 
@@ -268,17 +297,19 @@
     /* ---------- Приём результатов ---------- */
     _onMessage(m, worker) {
       if (m.type === "labels") {
+        if (this.labels.get(m.key) !== worker) return;
         if (m.labels) this.labels.set(m.key, this._labelsToWorld(m.key, m.labels));
         else this.labels.delete(m.key);
         this.map.requestRender();
         return;
       }
       const rec = this.requests.get(m.id);
+      if (!rec) { if (m.bitmap && m.bitmap.close) m.bitmap.close(); return; }
       this.requests.delete(m.id);
       this.inflight--;
       if (worker) worker.inflight--;
-      if (!rec) { if (m.bitmap && m.bitmap.close) m.bitmap.close(); return; }
       rec.loading = false;
+      rec.worker = null;
       if (m.error) {
         rec.retryAt = performance.now() + 4000;
       } else if (m.empty) {
@@ -406,6 +437,7 @@
       rec.loading = true;
       rec.reqTheme = this.theme;
       rec.reqSize = rsize;
+      rec.worker = w;
       this.requests.set(id, rec);
       this.inflight++;
       w.inflight = (w.inflight || 0) + 1;
@@ -453,11 +485,12 @@
           visibleKeys.add(key);
           const L = this.labels.get(key);
           if (!L) {
-            this.labels.set(key, "loading");
-            this._worker(key).postMessage({ type: "labels", key, url: this.url(lz, x, y), dz: lz, dx: x, dy: y });
+            const worker = this._worker(key);
+            this.labels.set(key, worker);
+            worker.postMessage({ type: "labels", key, url: this.url(lz, x, y), dz: lz, dx: x, dy: y });
             continue;
           }
-          if (L === "loading") continue;
+          if (!Array.isArray(L)) continue;
           for (let i = 0; i < L.length; i++) {
             const l = L[i];
             if (l.k !== "road" && l.k !== "river") continue;   // точечные берём из общего списка
@@ -471,7 +504,7 @@
         // уборка кэша подписей: не трогаем то, что сейчас в кадре
         for (const k of this.labels.keys()) {
           if (this.labels.size <= 200) break;
-          if (!visibleKeys.has(k) && this.labels.get(k) !== "loading") this.labels.delete(k);
+          if (!visibleKeys.has(k) && Array.isArray(this.labels.get(k))) this.labels.delete(k);
         }
       }
       // Устойчивость: при равном приоритете вперёд идут подписи, которые

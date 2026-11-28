@@ -265,7 +265,7 @@ async function jsonBody(req) {
   return size ? JSON.parse(Buffer.concat(chunks, size).toString("utf8")) : {};
 }
 
-export async function workspaceRoute(req, res, url, { db, json, snapshot }) {
+export async function workspaceRoute(req, res, url, { db, json, snapshot, compressedJson }) {
   const prefix = "/api/admin/workspace";
   if (!url.pathname.startsWith(prefix)) return false;
   const route = url.pathname.slice(prefix.length),
@@ -334,27 +334,38 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot }) {
       return true;
     }
     if (route === "" && method === "GET") {
-      const current = snapshot(),
-        latest = db
+      const current = snapshot();
+      const view = url.searchParams.get("view");
+      if (view === "editor") {
+        await compressedJson(req, res, {
+          records: current.records, settlements: current.settlements,
+          revision: revision(db), site: siteConfiguration(current),
+        });
+        return true;
+      }
+      const latest = db
           .prepare(
             "SELECT snapshot_json FROM releases ORDER BY id DESC LIMIT 1",
           )
           .get();
-      json(res, 200, {
-        ...current,
+      const summary = {
         hasChanges: !latest || latest.snapshot_json !== JSON.stringify(current),
-        revision: revision(db),
-        site: siteConfiguration(current),
-        records: db
-          .prepare("SELECT * FROM records WHERE status='active' ORDER BY id")
-          .all()
-          .map(toRecord),
         releases: db
           .prepare(
             "SELECT id,created_at as createdAt,note FROM releases ORDER BY id DESC LIMIT 30",
           )
           .all(),
-      });
+      };
+      if (view === "overview") {
+        delete current.content;
+        delete current.glossary;
+        for (const record of current.records) delete record.sourceData;
+        await compressedJson(req, res, { ...current, ...summary });
+      } else {
+        await compressedJson(req, res, {
+          ...current, ...summary, revision: revision(db), site: siteConfiguration(current),
+        });
+      }
       return true;
     }
     if (route === "/batches" && method === "POST") {
