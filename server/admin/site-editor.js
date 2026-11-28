@@ -1,4 +1,4 @@
-import { button, el, entryChanged, fieldChanged, formatNumber, glyph, loadEditorStyles, splitLines, switchInput } from "./editor-dom.js?v=virtual-rows";
+import { button, el, entryChanged, fieldChanged, formatNumber, glyph, loadEditorStyles, splitLines, switchInput } from "./editor-dom.js?v=responsive-workspace";
 import { changedEstateColumns, createEstateEditor, isExtraColumn, jsonRecordFields, mergeExtraColumnEdits, numericRecordFields, recordFieldLabel, recordFieldText, withExtraColumns } from "./editor-table.js?v=virtual-rows";
 import { createGlossaryEditor } from "./editor-glossary.js?v=virtual-rows";
 import { createMapFilterEditor, movedFilters } from "./editor-filters.js?v=virtual-rows";

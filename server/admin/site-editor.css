@@ -1,4 +1,5 @@
 :host {
+  --editor-top-inset: var(--topbar-height, 75px);
   --edit-paper: #faf7f1;
   --edit-white: #fffdfa;
   --edit-line: #e8e0d3;
@@ -19,6 +20,7 @@
 }
 
 :host([data-expanded]) {
+  --editor-top-inset: 0px;
   position: fixed;
   z-index: 12000;
   inset: 0;
@@ -31,7 +33,7 @@
 .editor-loading { color: var(--edit-muted); }
 .editor-panel {
   background: var(--edit-paper);
-  min-height: calc(100dvh - 75px);
+  min-height: calc(100dvh - var(--editor-top-inset));
   padding: 0 clamp(18px, 3.2vw, 52px) 42px;
   --border: var(--edit-line);
   --text: var(--edit-ink);
@@ -49,7 +51,7 @@
 .editor-command {
   position: sticky;
   z-index: 14;
-  top: 0;
+  top: var(--editor-top-inset);
   padding: 18px 0 13px;
   border-bottom: 1px solid var(--edit-line);
   background: var(--edit-paper);
@@ -512,7 +514,7 @@
 }
 .editor-letter {
   margin: 20px 0 9px;
-  scroll-margin-top: 90px;
+  scroll-margin-top: calc(90px + var(--editor-top-inset));
   color: var(--edit-gold);
   font-size: 22px;
 }
@@ -524,7 +526,7 @@
   border-radius: 12px;
   background: var(--edit-white);
   box-shadow: var(--edit-shadow);
-  scroll-margin-top: 115px;
+  scroll-margin-top: calc(115px + var(--editor-top-inset));
 }
 .editor-glossary-card.is-dirty, .editor-filter-card.is-dirty {
   border-color: #e5c48b;

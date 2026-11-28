@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Мастерская карты — ГИС Екатеринбург</title>
-    <link rel="stylesheet" href="/admin/admin.css?v=change-grid" />
+    <link rel="stylesheet" href="/admin/admin.css?v=responsive-workspace" />
   </head>
   <body>
     <section id="login" class="login-screen">
@@ -36,39 +36,39 @@
       </form>
     </section>
     <div id="app" hidden>
-      <aside class="sidebar">
-        <a class="brand" href="/admin/"
-          ><img class="brand-mark small" src="/assets/admin-logo.svg" alt="ГИС ЕКБ" width="48" height="48" />
-          <span>Мастерская<br /><small>исторической карты</small></span></a
-        >
-        <p class="nav-caption">РАБОЧЕЕ ПРОСТРАНСТВО</p>
-        <nav>
-          <button data-view="map" class="active" aria-label="Карта и усадьбы">
-            <i aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#map" width="100%" height="100%"></use></svg></i><span>Карта и усадьбы</span><b id="navCount">0</b></button
-          ><button data-view="import" aria-label="Загрузить данные">
-            <i aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#upload" width="100%" height="100%"></use></svg></i><span>Загрузить данные</span></button
-          ><button data-view="layers" aria-label="Старые планы">
-            <i aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#plans" width="100%" height="100%"></use></svg></i><span>Старые планы</span><b id="navLayers">0</b></button
-          ><button data-view="editor" aria-label="Редактор данных">
-            <i aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 4h18v16H3zM3 9h18m-12 0v11m6-11v11"/></svg></i><span>Редактор данных</span></button
-          ><button data-view="history" aria-label="История публикаций">
-            <i aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#history" width="100%" height="100%"></use></svg></i><span>История публикаций</span>
-          </button>
-        </nav>
-        <div class="sidebar-tip">
-          <span>✧</span>
-          <h3>От файлов — к карте</h3>
-          <p>
-            Загрузите папку с таблицей и контурами. Остальное мы соберём вместе.
-          </p>
-          <button class="text-button" data-view="import">
-            Добавить набор →
-          </button>
+      <aside class="sidebar" id="workspaceNav">
+        <div class="sidebar-content">
+          <a class="brand" href="/admin/"
+            ><img class="brand-mark small" src="/assets/admin-logo.svg" alt="ГИС ЕКБ" width="48" height="48" />
+            <span>Мастерская<br /><small>исторической карты</small></span></a
+          >
+          <p class="nav-caption">РАБОЧЕЕ ПРОСТРАНСТВО</p>
+          <nav>
+            <button data-view="map" class="active" aria-label="Карта и усадьбы">
+              <i aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#map" width="100%" height="100%"></use></svg></i><span>Карта и усадьбы</span><b id="navCount">0</b></button
+            ><button data-view="import" aria-label="Загрузить данные">
+              <i aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#upload" width="100%" height="100%"></use></svg></i><span>Загрузить данные</span></button
+            ><button data-view="layers" aria-label="Старые планы">
+              <i aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#plans" width="100%" height="100%"></use></svg></i><span>Старые планы</span><b id="navLayers">0</b></button
+            ><button data-view="editor" aria-label="Редактор данных">
+              <i aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 4h18v16H3zM3 9h18m-12 0v11m6-11v11"/></svg></i><span>Редактор данных</span></button
+            ><button data-view="history" aria-label="История публикаций">
+              <i aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#history" width="100%" height="100%"></use></svg></i><span>История публикаций</span>
+            </button>
+          </nav>
+          <div class="sidebar-tip">
+            <span>✧</span>
+            <h3>От файлов — к карте</h3>
+            <p>
+              Загрузите папку с таблицей и контурами. Остальное мы соберём вместе.
+            </p>
+            <button class="text-button" data-view="import">
+              Добавить набор →
+            </button>
+          </div>
         </div>
         <div class="sidebar-bottom">
-          <a href="/" target="_blank" rel="noopener">Открыть сайт ↗</a
-          ><button id="resetButton">Начать с чистой карты</button
-          ><button id="logout">Выйти из мастерской</button>
+          <button id="logout">Выйти из мастерской</button>
         </div>
       </aside>
       <main class="main">
@@ -76,7 +76,8 @@
           <button
             id="mobileMenu"
             class="mobile-menu"
-            aria-label="Открыть меню"
+            aria-label="Меню мастерской"
+            aria-controls="workspaceNav"
             aria-expanded="false"
           >
             ☰
@@ -86,8 +87,9 @@
             <strong id="crumb">Карта и усадьбы</strong>
           </div>
           <div class="top-actions">
-            <span id="publishState" class="save-state">● Данные сохранены</span
-            ><button class="primary compact" id="publishButton">
+            <span id="publishState" class="save-state">● Данные сохранены</span>
+            <a href="/" target="_blank" rel="noopener" class="secondary compact site-link">Открыть сайт ↗</a>
+            <button class="primary compact" id="publishButton">
               Опубликовать ↗
             </button>
           </div>
@@ -458,6 +460,6 @@
     <script src="/js/layers.js?v=20261108-confluences"></script>
     <script src="/js/table-model.js?v=4"></script>
     <script src="/js/glossary-icons.js?v=1"></script>
-    <script type="module" src="/admin/admin.js?v=virtual-rows"></script>
+    <script type="module" src="/admin/admin.js?v=responsive-workspace"></script>
   </body>
 </html>

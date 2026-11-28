@@ -5,6 +5,7 @@
   --sage: #eaf0e5;
   --cream: #f7f8f3;
   --line: #e1e6da;
+  --topbar-height: 75px;
   font:
     14px "Segoe UI",
     Arial,
@@ -140,7 +141,13 @@ p {
   padding: 32px 19px 20px;
   display: flex;
   flex-direction: column;
-  z-index: 10;
+  z-index: 19;
+}
+.sidebar-content {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .brand {
   display: flex;
@@ -249,35 +256,35 @@ nav button.active {
   margin: 10px 0 14px;
 }
 .sidebar-bottom {
-  margin-top: auto;
-  display: grid;
-  gap: 14px;
-  padding: 17px 12px 0;
+  flex-shrink: 0;
+  padding: 8px 12px 0;
   border-top: 1px solid var(--line);
-  font-size: 11px;
-  color: #829174;
-}
-.sidebar-bottom a {
   color: #4d6844;
 }
 .sidebar-bottom button {
   text-align: left;
   padding: 0;
-  font-size: 11px;
+  min-height: 36px;
+  font-size: 12px;
 }
 .main {
   margin-left: 238px;
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
 .topbar {
-  height: 75px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: var(--topbar-height);
+  flex-shrink: 0;
   border-bottom: 1px solid var(--line);
   padding: 0 35px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   background: #fcfcf8;
 }
 .breadcrumbs {
@@ -292,8 +299,11 @@ nav button.active {
 }
 .top-actions {
   display: flex;
-  gap: 23px;
+  gap: 12px;
   align-items: center;
+}
+.mobile-menu {
+  display: none;
 }
 .save-state {
   font-size: 10px;
@@ -303,7 +313,11 @@ nav button.active {
   padding: 34px 35px 25px;
   flex: 1;
 }
-#editorView { min-width: 0; padding: 0; }
+#mapView {
+  display: flex;
+  flex-direction: column;
+}
+#editorView { min-width: 0; padding: 0; scroll-margin-top: var(--topbar-height); }
 html:has(#editorView[data-expanded]) { overflow: hidden; }
 .page-heading {
   display: flex;
@@ -318,7 +332,7 @@ html:has(#editorView[data-expanded]) { overflow: hidden; }
 }
 .metrics {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 13px;
   margin-bottom: 25px;
 }
@@ -375,8 +389,8 @@ html:has(#editorView[data-expanded]) { overflow: hidden; }
   border: 1px solid #dce2d3;
   border-radius: 9px;
   overflow: hidden;
-  height: clamp(480px, calc(100vh - 365px), 850px);
-  min-height: 480px;
+  flex: 1 0 360px;
+  max-height: 850px;
   box-shadow: 0 8px 28px #263d3408;
 }
 .record-browser {
@@ -426,6 +440,7 @@ html:has(#editorView[data-expanded]) { overflow: hidden; }
   margin-top: 9px;
 }
 .filter-row select {
+  min-width: 0;
   width: 100%;
   font-size: 10px;
   border: 1px solid var(--line);
@@ -504,6 +519,7 @@ html:has(#editorView[data-expanded]) { overflow: hidden; }
   flex: 1;
   position: relative;
   min-width: 0;
+  scroll-margin-top: var(--topbar-height);
   background: #e9eee0;
 }
 .map-top {
@@ -1362,8 +1378,8 @@ dialog p {
   display: none;
 }
 #adminMap {
-  height: 100%;
-  width: 100%;
+  position: absolute;
+  inset: 0;
 }
 .review-map .kg-zoom {
   top: 15px;
@@ -1411,9 +1427,6 @@ dialog p {
   .inspector {
     width: 300px;
   }
-  .map-workspace:has(.inspector:not([hidden])) .record-browser {
-    display: none;
-  }
   .import-grid {
     grid-template-columns: 1fr 270px;
     gap: 17px;
@@ -1432,35 +1445,86 @@ dialog p {
     display: none;
   }
 }
-@media (max-width: 850px) {
-  .sidebar {
-    width: 68px;
-    padding: 22px 8px;
-  }
-  .brand {
-    margin: 0 auto 30px;
-  }
-  .brand > span:last-child,
-  .nav-caption,
-  nav span,
-  nav b,
-  .sidebar-tip,
-  .sidebar-bottom {
+@media (601px <= width <= 1250px) {
+  .map-workspace:has(.inspector:not([hidden])) .record-browser {
     display: none;
   }
-  nav button {
-    justify-content: center;
-    padding: 12px;
+}
+@media (max-height: 800px) and (min-width: 851px) {
+  :root {
+    --topbar-height: 62px;
   }
-  nav i {
-    font-size: 23px;
+  .sidebar {
+    padding-top: 20px;
+    padding-bottom: 12px;
+  }
+  .brand {
+    margin-bottom: 24px;
+  }
+  .sidebar-tip {
+    display: none;
+  }
+  #mapView {
+    padding-block: 20px 12px;
+  }
+  #mapView .page-heading,
+  .metrics {
+    margin-bottom: 16px;
+  }
+  #mapView .eyebrow {
+    margin-bottom: 8px;
+  }
+  #mapView h1 {
+    font-size: 34px;
+  }
+  .metrics > div,
+  .metrics > button {
+    padding-block: 10px;
+  }
+  .map-workspace {
+    flex-basis: 320px;
+  }
+  .workspace-footer {
+    padding-block: 10px;
+  }
+}
+@media (max-width: 850px) {
+  :root {
+    --topbar-height: 60px;
+  }
+  .sidebar {
+    display: none;
+    top: var(--topbar-height);
+    width: min(238px, 100%);
+    padding: 16px 12px 10px;
+  }
+  .sidebar.expanded {
+    display: flex;
+    box-shadow: 15px 0 60px #233b3555;
+  }
+  .brand {
+    margin-bottom: 20px;
+  }
+  .sidebar-tip {
+    display: none;
+  }
+  .mobile-menu {
+    display: block;
+    flex: 0 0 44px;
+    min-height: 44px;
+    padding: 0;
+    font-size: 20px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
   }
   .main {
-    margin-left: 68px;
+    margin-left: 0;
   }
   .topbar {
-    height: 63px;
     padding: 0 18px;
+  }
+  .breadcrumbs {
+    margin-right: auto;
   }
   .view {
     padding: 23px 18px;
@@ -1477,10 +1541,7 @@ dialog p {
     font-size: 11px;
   }
   .metrics {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .map-workspace {
-    height: 600px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .record-browser {
     width: 200px;
@@ -1526,38 +1587,33 @@ dialog p {
     font-size: 37px;
   }
 }
+@media (601px <= width <= 850px) and (max-height: 500px) {
+  .metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 @media (max-width: 600px) {
-  .sidebar {
-    width: 52px;
-    padding-left: 4px;
-    padding-right: 4px;
-  }
-  .brand-mark.small {
-    width: 35px;
-    height: 35px;
-  }
-  .main {
-    margin-left: 52px;
-  }
   .view {
-    padding: 20px 12px;
+    padding: 16px 12px;
   }
   .topbar {
     padding: 0 12px;
+    gap: 8px;
   }
   .breadcrumbs {
-    font-size: 10px;
-    gap: 7px;
+    display: none;
   }
-  .top-actions .primary {
-    font-size: 10px;
-    padding: 9px;
-    gap: 7px;
+  .top-actions {
+    gap: 8px;
+  }
+  .top-actions .compact {
+    min-height: 44px;
+    padding: 8px;
   }
   .page-heading {
     flex-direction: column;
-    margin-bottom: 19px;
-    gap: 14px;
+    margin-bottom: 16px;
+    gap: 12px;
   }
   .page-heading .eyebrow {
     font-size: 8px;
@@ -1573,7 +1629,7 @@ dialog p {
   }
   .metrics > div,
   .metrics > button {
-    padding: 12px 9px;
+    padding: 9px;
   }
   .metrics i {
     width: 29px;
@@ -1582,48 +1638,14 @@ dialog p {
     font-size: 22px;
   }
   .record-browser {
-    width: 132px;
-  }
-  .record-item {
-    padding: 12px 8px;
-    gap: 6px;
-  }
-  .estate-number {
-    width: 28px;
-    min-width: 28px;
-    height: 29px;
-    font-size: 10px;
-  }
-  .record-item strong {
-    font-size: 10px;
-  }
-  .record-item small {
-    font-size: 8px;
-  }
-  .browser-head {
-    font-size: 10px;
-    padding: 15px 9px;
-    gap: 5px;
-  }
-  .browser-controls {
-    padding: 0 7px 10px;
-  }
-  .search-box {
-    padding: 6px;
-    gap: 3px;
-  }
-  .search-box input {
-    font-size: 9px;
-  }
-  .filter-row {
-    flex-wrap: wrap;
-  }
-  .filter-row button {
     width: 100%;
-    text-align: left;
+    height: 300px;
+    border-right: 0;
+    border-top: 1px solid var(--line);
   }
-  .browser-footer {
-    font-size: 8px;
+  .search-box input,
+  .filter-row select {
+    font-size: 16px;
   }
   .map-legend {
     padding: 8px;
@@ -1634,16 +1656,22 @@ dialog p {
     display: none;
   }
   .map-workspace {
-    height: 580px;
+    flex: none;
+    flex-direction: column;
+    max-height: none;
+    reading-flow: flex-visual;
+  }
+  .map-pane {
+    order: -1;
+    flex: none;
+    height: clamp(320px, 52dvh, 520px);
   }
   .inspector {
     width: 100%;
-    position: absolute;
-    inset: 0;
-    z-index: 9;
-  }
-  .map-workspace:has(.inspector:not([hidden])) {
-    position: relative;
+    position: fixed;
+    inset: var(--topbar-height) 0 0;
+    z-index: 18;
+    overscroll-behavior: contain;
   }
   .map-empty {
     padding: 15px;
@@ -1717,42 +1745,6 @@ dialog p {
     font-size: 8px;
   }
 }
-.mobile-menu {
-  display: none;
-}
-@media (max-width: 850px) {
-  .mobile-menu {
-    display: block;
-    font-size: 19px;
-    padding: 0 10px 0 0;
-  }
-  .topbar .breadcrumbs {
-    margin-right: auto;
-  }
-  .sidebar.expanded {
-    width: 238px;
-    box-shadow: 15px 0 60px #233b3555;
-  }
-  .sidebar.expanded .brand > span:last-child,
-  .sidebar.expanded .nav-caption,
-  .sidebar.expanded nav span,
-  .sidebar.expanded nav b,
-  .sidebar.expanded .sidebar-bottom {
-    display: initial;
-  }
-  .sidebar.expanded .sidebar-bottom {
-    display: grid;
-  }
-  .sidebar.expanded nav button {
-    justify-content: start;
-  }
-  .sidebar.expanded .brand {
-    margin-bottom: 35px;
-  }
-  .sidebar.expanded .sidebar-bottom {
-    margin-top: auto;
-  }
-}
 /* Comfortable reading sizes for day-to-day editorial work. */
 nav button {
   font-size: 13px;
@@ -1808,26 +1800,14 @@ label.field {
   .metrics span {
     font-size: 9px;
   }
-  .record-item strong {
-    font-size: 10px;
-  }
-  .record-item small {
-    font-size: 9px;
-  }
-  .browser-head {
-    font-size: 10px;
-  }
   .page-heading p:last-child {
     font-size: 11px;
   }
   .map-empty p {
     font-size: 11px;
   }
-}
-@media (max-width: 600px) {
-  .map-workspace:has(.drawing-map) .inspector,
-  .map-workspace:has(.drawing-map) .record-browser {
-    display: none !important;
+  .map-workspace:has(.drawing-map) .inspector {
+    display: none;
   }
 }
 .file-queue-heading {

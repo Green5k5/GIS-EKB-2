@@ -1,5 +1,5 @@
 import { fileKind, ignoredReason } from "./import-policy.js";
-import { createSiteEditor } from "./site-editor.js?v=virtual-rows";
+import { createSiteEditor } from "./site-editor.js?v=responsive-workspace";
 import { createEstatePreview } from "./editor-table.js?v=virtual-rows";
 import { escapeHtml as esc } from "./editor-dom.js?v=virtual-rows";
 ("use strict");
@@ -105,13 +105,17 @@ function canLeave() {
 function setView(name) {
   if (view === "editor" && name !== view && !siteEditor.canLeave()) return false;
   if (!canLeave()) return false;
+  const menu = $("mobileMenu");
+  if ($("workspaceNav").classList.contains("expanded")) {
+    $("workspaceNav").classList.remove("expanded");
+    menu.setAttribute("aria-expanded", "false");
+    if (menu.offsetWidth) menu.focus({ preventScroll: true });
+  }
   if (name === view && name === "editor") {
     if (!editorRequest) showEditor();
     return true;
   }
   if (view === "editor") siteEditor.leave();
-  document.querySelector(".sidebar").classList.remove("expanded");
-  $("mobileMenu").setAttribute("aria-expanded", "false");
   view = name;
   $("publishButton").hidden = name === "import";
   for (const n of ["map", "import", "layers", "history", "editor"])
@@ -682,6 +686,8 @@ function startTool(mode) {
   tool = mode;
   estates.interactive = false;
   $("adminMap").classList.add("drawing-map");
+  if (matchMedia("(max-width: 600px)").matches)
+    $("adminMap").parentElement.scrollIntoView({ block: "start" });
   if (mode === "point")
     hint(
       "Нажмите на карту в нужном месте.",
@@ -722,10 +728,15 @@ function startTool(mode) {
     };
     positionVertices();
   }
+  if (mode === "overlay")
+    hint(
+      "Нажмите там, где должен быть центр изображения.",
+      '<button id="cancelTool">Отмена</button>',
+    );
   if ($("cancelTool"))
     $("cancelTool").onclick = () => {
       stopTool();
-      renderRecords();
+      if (mode !== "overlay") renderRecords();
     };
 }
 function mapClick(ll) {
@@ -882,16 +893,7 @@ function openOverlay(o) {
     e.preventDefault();
     $("saveOverlay").click();
   };
-  $("moveOverlay").onclick = () => {
-    tool = "overlay";
-    $("adminMap").classList.add("drawing-map");
-    estates.interactive = false;
-    hint(
-      "Нажмите там, где должен быть центр изображения.",
-      '<button id="cancelTool">Отмена</button>',
-    );
-    $("cancelTool").onclick = stopTool;
-  };
+  $("moveOverlay").onclick = () => startTool("overlay");
   function scale(f) {
     const b = overlayDraft.bounds,
       a = Kartograf.project(...b[0]),
@@ -1614,25 +1616,6 @@ $("publishButton").onclick = action(async () => {
   await refresh();
   toast("На сайте опубликована версия №" + r.id);
 });
-$("resetButton").onclick = action(async () => {
-  const inEditor = view === "editor";
-  if (inEditor && !siteEditor.canLeave()) return;
-  if (!canLeave()) return;
-  if (
-    !(await confirmAction(
-      "Начать с чистой карты?",
-      "Текущие усадьбы и исторические слои будут убраны с карты и сайта. Перед очисткой автоматически сохраним резервную копию. Опубликованные версии останутся в истории.",
-      "Очистить карту",
-    ))
-  )
-    return;
-  await api("/reset", { method: "POST" });
-  dirty = false;
-  closeInspector();
-  await refresh();
-  setView("map");
-  toast("Карта очищена. Резервная копия сохранена.");
-});
 $("releaseList").onclick = action(async (e) => {
   const b = e.target.closest("[data-restore]");
   if (!b) return;
@@ -1662,7 +1645,12 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && tool) {
+  if (e.key !== "Escape") return;
+  const menu = $("mobileMenu");
+  if (menu.getAttribute("aria-expanded") === "true" && menu.offsetWidth) {
+    menu.click();
+    menu.focus();
+  } else if (tool) {
     stopTool();
     renderRecords();
   }
@@ -1673,8 +1661,8 @@ boot().catch((e) => {
 });
 
 $("mobileMenu").onclick = () => {
-  const expanded = document
-    .querySelector(".sidebar")
-    .classList.toggle("expanded");
+  const sidebar = $("workspaceNav");
+  const expanded = sidebar.classList.toggle("expanded");
   $("mobileMenu").setAttribute("aria-expanded", String(expanded));
+  if (expanded) sidebar.querySelector("nav button.active")?.focus();
 };
