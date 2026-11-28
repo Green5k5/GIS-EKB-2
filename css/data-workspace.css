@@ -23,12 +23,12 @@ body.dark-theme #dataAssistantQuestion::placeholder { color: #bcb3a4; opacity: 1
 .estate-table-section button:hover, .table-filter-popover button:hover { border-color: var(--accent); background: var(--accent-bg); }
 .estate-table-section button:disabled { opacity: .4; cursor: default; }
 .estate-table-section .table-primary, .table-filter-popover .table-primary { background: var(--accent); color: #211b12; border-color: var(--accent); font-weight: 700; }
-.table-ai-scope { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 15px 18px; background: var(--accent-bg); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; margin-bottom: 16px; }
-.table-ai-scope[hidden], .table-filter-popover [hidden] { display: none; }
-.table-ai-scope > div { min-width: 0; display: grid; gap: 5px; }
-.table-ai-scope strong { font-size: 14px; overflow-wrap: anywhere; }
-.table-ai-scope small { font-size: 11px; line-height: 1.5; color: var(--muted); }
-.table-ai-scope > button { flex: 0 0 auto; }
+.table-scope { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 15px 18px; background: var(--accent-bg); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; margin-bottom: 16px; }
+.table-scope[hidden], .table-filter-popover [hidden] { display: none; }
+.table-scope > div { min-width: 0; display: grid; gap: 5px; }
+.table-scope strong { font-size: 14px; overflow-wrap: anywhere; }
+.table-scope small { font-size: 11px; line-height: 1.5; color: var(--muted); }
+.table-scope > button { flex: 0 0 auto; }
 .table-kicker { font-size: 9px; font-weight: 700; letter-spacing: 1.4px; color: var(--accent); }
 .table-selection-stats { display: flex; align-items: baseline; gap: 12px 28px; flex-wrap: wrap; padding: 16px 0; border-top: 1px solid var(--border); margin-bottom: 8px; font-size: 12px; color: var(--body); }
 .table-selection-stats b { font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -149,7 +149,7 @@ body.table-expanded #page-data > .page-scroll { overflow: hidden; }
   .table-toolbar { align-items: stretch; }
   .table-search, .table-city-tabs { flex-basis: 100%; }
   .table-city-tabs button { flex: 1; padding: 8px 6px; font-size: 10px; }
-  .table-ai-scope { align-items: start; flex-direction: column; gap: 10px; }
+  .table-scope { align-items: start; flex-direction: column; gap: 10px; }
   .table-selection-stats { gap: 10px 18px; }
   .table-selection-stats b { font-size: 16px; }
   .table-selection-stats small { flex-basis: 100%; }

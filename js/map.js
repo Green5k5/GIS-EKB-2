@@ -120,7 +120,8 @@ function initMap() {
   });
   map.container.setAttribute("aria-label", "Карта усадеб. Стрелки — перемещение, плюс и минус — масштаб. Ctrl и щелчок или перетаскивание — выделение усадеб");
 
-  estateLayer = new Kartograf.FeatureLayer({ zIndex: 300 });
+  const selectionColor = getComputedStyle(map.container).getPropertyValue("--map-selection-color").trim();
+  estateLayer = new Kartograf.FeatureLayer({ zIndex: 300, selectedColor: selectionColor, selectedFillColor: selectionColor });
   estateLayer.on("click", e => {
     if (e.selectionModifier) selectMapEstates([e.feature], true);
     else openEstate(e.feature.data, e);
@@ -139,6 +140,7 @@ function initMap() {
     if (!e.selectionModifier) setMapEstateSelection(null);
   });
   map.on("boxselect", ({ bounds }) => selectMapEstates(estateLayer.featuresInBox(bounds)));
+  document.getElementById("mapGroupSelectionOpen").addEventListener("click", openMapGroupInTable);
   document.getElementById("mapGroupSelectionClear").addEventListener("click", () => {
     clearMapGroupSelection();
     map.container.focus({ preventScroll: true });
@@ -159,6 +161,14 @@ function syncMapGroupSelection() {
   document.getElementById("mapGroupSelectionCount").textContent =
     mapGroupSelection.size ? `Выбрано усадеб: ${mapGroupSelection.size.toLocaleString("ru-RU")}` : "";
   document.getElementById("mapGroupSelection").hidden = mapGroupSelection.size === 0;
+}
+
+function openMapGroupInTable() {
+  if (!mapGroupSelection.size) return;
+  setTableScope(mapGroupSelection, { source: "Выборка с карты", label: "Выбранные усадьбы" });
+  document.querySelector('.nav-item[data-page="data"]').click();
+  document.getElementById("estateTableTitle").focus({ preventScroll: true });
+  scrollToEstateTable();
 }
 
 function selectMapEstates(features, toggle = false) {

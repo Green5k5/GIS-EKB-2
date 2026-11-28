@@ -85,6 +85,6 @@ test('a new AI answer clears previous table conditions; an empty answer stays em
   assert.equal(vm.runInContext('tableState.query', context), '');
   context.setTableAIScope([], 'No results', 'Empty question');
   assert.equal(vm.runInContext('tableRows.length', context), 0);
-  context.clearTableAIScope();
+  context.clearTableScope();
   assert.equal(vm.runInContext('tableRows.length', context), 2569);
 });

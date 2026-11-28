@@ -1,6 +1,6 @@
-// The table and map have independent filters; AI results define the table's base selection.
+// The table and map have independent filters. A transferred selection defines the table's base records.
 const tableState = {
-  scope: null, scopeLabel: '', scopeQuestion: '', focus: new Set(),
+  scope: null, scopeSource: '', scopeLabel: '', scopeQuestion: '', focus: new Set(),
   filters: new Map(), query: '', city: '', sort: null, page: 0, pageSize: 100,
   visible: new Set(EstateTable.columns.filter(c => c.visible).map(c => c.key)),
 };
@@ -40,19 +40,23 @@ function resetTableFilters() {
   document.getElementById('dsFilter').value = '';
   filterTableByCity('');
 }
-function setTableAIScope(ids, description, question = '', focusIds = [], operation = '') {
-  tableState.scope = new Set(ids.map(Number));
-  tableState.scopeLabel = description || 'Ответ помощника';
+function setTableScope(ids, { source, label, question = '', focusIds = [] }) {
+  tableState.scope = new Set(Array.from(ids, Number));
+  tableState.scopeSource = source;
+  tableState.scopeLabel = label;
   tableState.scopeQuestion = question;
   tableState.focus = new Set(focusIds.map(Number));
   resetTableFilters();
+}
+function setTableAIScope(ids, description, question = '', focusIds = [], operation = '') {
+  setTableScope(ids, { source: 'Выборка по ответу ИИ', label: description || 'Ответ помощника', question, focusIds });
   if (operation === 'max' || operation === 'min') {
     tableState.sort = { key: 'area_sazh', direction: operation === 'max' ? 'desc' : 'asc' };
     filterTable();
   }
 }
-function clearTableAIScope() {
-  tableState.scope = null; tableState.scopeLabel = ''; tableState.scopeQuestion = '';
+function clearTableScope() {
+  tableState.scope = null; tableState.scopeSource = ''; tableState.scopeLabel = ''; tableState.scopeQuestion = '';
   tableState.focus.clear(); resetTableFilters();
 }
 function scrollToEstateTable() {
@@ -86,10 +90,12 @@ function renderEstateTable() {
   document.getElementById('tableExport').disabled = !tableRows.length;
   document.getElementById('tableMap').disabled = !tableRows.length;
   document.getElementById('tableColumnsSummary').textContent = `Столбцы · ${columns.length}`;
-  const scope = document.getElementById('tableAIScope');
+  const scope = document.getElementById('tableScope');
   scope.hidden = tableState.scope === null;
-  document.getElementById('tableAIScopeLabel').textContent = tableState.scopeQuestion || tableState.scopeLabel;
-  document.getElementById('tableAIScopeDescription').textContent = `${tableState.scopeLabel} · ${tableFormat(tableState.scope?.size || 0)} записей до фильтров таблицы${tableState.focus.size ? ' · ★ отмечен найденный максимум или минимум' : ''}`;
+  document.getElementById('tableScopeSource').textContent = tableState.scopeSource;
+  document.getElementById('tableScopeLabel').textContent = tableState.scopeQuestion || tableState.scopeLabel;
+  const scopeDescription = tableState.scopeQuestion ? `${tableState.scopeLabel} · ` : '';
+  document.getElementById('tableScopeDescription').textContent = `${scopeDescription}Записей до фильтров таблицы: ${tableFormat(tableState.scope?.size || 0)}${tableState.focus.size ? ' · ★ отмечен найденный максимум или минимум' : ''}`;
   document.getElementById('tableFilterChips').innerHTML = [...tableState.filters].filter(([, f]) => EstateTable.active(f)).map(([key]) =>
     `<button type="button" data-clear-column="${key}" aria-label="Убрать фильтр: ${EstateTable.columns.find(c => c.key === key).label}">${EstateTable.columns.find(c => c.key === key).label} ×</button>`).join('');
 }
@@ -228,7 +234,7 @@ function initTable() {
     else if (b.dataset.tableMapId) showEstateTableOnMap(Number(b.dataset.tableMapId));
   });
   document.getElementById('tableResetFilters').onclick = resetTableFilters;
-  document.getElementById('tableClearAI').onclick = clearTableAIScope;
+  document.getElementById('tableClearScope').onclick = clearTableScope;
   document.getElementById('tableExport').onclick = exportEstateTable;
   document.getElementById('tableMap').onclick = () => showEstateTableOnMap();
   document.getElementById('tableExpand').onclick = () => expandEstateTable(!document.body.classList.contains('table-expanded'));

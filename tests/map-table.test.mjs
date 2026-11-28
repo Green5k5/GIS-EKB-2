@@ -12,6 +12,9 @@ function setup() {
       hidden: false, value: '', innerHTML: '', textContent: '',
       classList: { toggle() {}, remove() {} }, setAttribute() {},
       insertAdjacentHTML(_position, content) { this.innerHTML += content; },
+      click() { this.clicked = true; },
+      focus() { this.focused = true; },
+      scrollIntoView() { this.scrolled = true; },
     });
     return elements.get(id);
   };
@@ -22,10 +25,10 @@ function setup() {
       { id: 2, num: '12', surname: 'Петров', name: 'Павел', settlement: 'Екатеринбург', area_sazh: 200 },
       { id: 3, num: '13', surname: 'Иванов', settlement: 'Уктус', area_sazh: 300 },
     ],
-    FILTERS: [{ key: 'settlement' }], window: {},
+    FILTERS: [{ key: 'settlement' }], publicSite: undefined, window: {},
     requestAnimationFrame(callback) { frames.set(++frameId, callback); return frameId; },
     cancelAnimationFrame(id) { frames.delete(id); },
-    document: { addEventListener() {}, getElementById: element, querySelectorAll: () => [] },
+    document: { addEventListener() {}, getElementById: element, querySelector: element, querySelectorAll: () => [] },
     update() {}, esc: String, formatNum: String, formatArchiveSource: String,
   });
   for (const file of ['utils', 'map', 'filters', 'table-model', 'table', 'map-table']) vm.runInContext(fs.readFileSync(`js/${file}.js`, 'utf8'), context);
@@ -77,6 +80,30 @@ test('map table highlights group selections in later batches', () => {
   assert.match(html, /data-id="65" aria-selected="true"/);
   assert.match(html, /data-id="70" aria-selected="true"/);
   assert.match(html, /data-id="67" aria-selected="false"/);
+});
+
+test('opening selected estates transfers exactly those rows to the analysis table', () => {
+  const { run, element } = setup();
+  run(`
+    setTableAIScope([2], 'Ответ помощника', 'Старый вопрос', [2], 'max');
+    tableState.city = 'Екатеринбург';
+    tableState.query = 'Павел';
+    tableState.filters.set('area_sazh', {values: null, min: '200', max: ''});
+    mapGroupSelection.add(1).add(3);
+    openMapGroupInTable();
+  `);
+  assert.equal(element('.nav-item[data-page="data"]').clicked, true);
+  assert.equal(element('estateTableTitle').focused, true);
+  assert.equal(element('estateTableSection').scrolled, true);
+  assert.equal(element('tableScopeSource').textContent, 'Выборка с карты');
+  assert.deepEqual(Array.from(run('tableRows.map(record => record.id)')), [1, 3]);
+  assert.match(element('tableSelectionStats').innerHTML, /<b>400<\/b>/);
+  assert.equal(run('tableState.focus.size'), 0);
+
+  run('mapGroupSelection.clear(); tableState.query = "Иванов"; filterTable();');
+  assert.deepEqual(Array.from(run('tableRows.map(record => record.id)')), [3]);
+  run('clearTableScope();');
+  assert.deepEqual(Array.from(run('tableRows.map(record => record.id)')), [1, 2, 3]);
 });
 
 test('transferred IDs reset stale map filters and remain the base of further searches', () => {

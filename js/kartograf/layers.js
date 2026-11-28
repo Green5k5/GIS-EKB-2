@@ -183,6 +183,7 @@
       this.selectedId = null;
       this._selectedIds = [];
       this.selectedColor = opts.selectedColor || "#2C2418";
+      this.selectedFillColor = opts.selectedFillColor;
       this.interactive = true;
     }
     setFeatures(list) {
@@ -273,7 +274,7 @@
         ctx.beginPath();
         this._trace(ctx, sel, v, 3);
         ctx.globalAlpha = 0.5;
-        ctx.fillStyle = sel.color;
+        ctx.fillStyle = this.selectedFillColor || sel.color;
         ctx.fill();
         ctx.globalAlpha = 1;
         ctx.lineJoin = "round";

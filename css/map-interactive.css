@@ -44,12 +44,17 @@
 .kg-popup .street-choice > button { margin:8px 0 0; box-sizing:border-box; min-height:42px; line-height:1.4; }
 @media(max-width:480px) { .kg-popup .kg-popup-content { margin:14px; } }
 
+.map-page {
+  --map-selection-color: #6d28d9;
+  --map-selection-row: color-mix(in srgb, var(--map-selection-color) 16%, var(--white));
+}
 .kg-selection-box {
   position: absolute;
   z-index: 4;
   pointer-events: none;
-  border: 2px solid var(--text);
-  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  border: 2px solid var(--map-selection-color);
+  background: color-mix(in srgb, var(--map-selection-color) 22%, transparent);
+  box-shadow: 0 0 0 1px #fff;
 }
 .map-group-selection {
   position: absolute;
@@ -65,7 +70,7 @@
   width: max-content;
   max-width: calc(100% - 24px);
   padding: 6px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--map-selection-color);
   border-radius: 8px;
   background: var(--white);
   color: var(--text);
@@ -83,6 +88,13 @@
   cursor: pointer;
 }
 .map-group-selection button:hover { background: var(--accent-bg); }
+#mapGroupSelectionOpen {
+  border-color: var(--map-selection-color);
+  background: var(--map-selection-color);
+  color: #fff;
+  font-weight: 600;
+}
+#mapGroupSelectionOpen:hover { background: color-mix(in srgb, var(--map-selection-color), #000 15%); }
 @media (max-width: 768px) {
   .map-group-selection { bottom: calc(var(--kg-bottom-inset, 0px) + 56px); }
 }
