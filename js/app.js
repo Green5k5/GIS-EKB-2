@@ -5,7 +5,7 @@ function update() {
   renderActiveTags();
   renderMap(filtered);
   renderMapTable(filtered);
-  if (mapTableSelectedId !== null && !filtered.some(item => Number(item.id) === Number(mapTableSelectedId))) closeSelected();
+  if (mapTableSelectedId !== null && !filtered.some(item => Number(item.id) === Number(mapTableSelectedId))) closeSelected(true);
   showSearchResults(searchQuery, filtered);
   updateStats(filtered);
   renderDatabaseMapFilter(filtered);

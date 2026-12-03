@@ -79,18 +79,26 @@ const action = (fn) => async (event) => {
     if (button?.id === "deleteUnselectedPlans") renderReviewPlanList();
   }
 };
+const confirmDialog = $("confirmDialog");
+confirmDialog.querySelectorAll("[data-dialog-cancel]").forEach((button) => {
+  button.onclick = () => confirmDialog.close("cancel");
+});
+
 async function confirmAction(title, text, label = "Продолжить", note = false) {
   $("dialogTitle").textContent = title;
   $("dialogText").textContent = text;
   $("dialogAccept").textContent = label;
   $("noteLabel").hidden = !note;
   $("releaseNote").value = "";
-  const d = $("confirmDialog");
-  d.showModal();
+  confirmDialog.returnValue = "";
+  confirmDialog.showModal();
+  if (note) $("releaseNote").focus();
   return new Promise((resolve) =>
-    d.addEventListener("close", () => resolve(d.returnValue === "ok"), {
-      once: true,
-    }),
+    confirmDialog.addEventListener(
+      "close",
+      () => resolve(confirmDialog.returnValue === "ok"),
+      { once: true },
+    ),
   );
 }
 function canLeave() {

@@ -88,13 +88,6 @@
   cursor: pointer;
 }
 .map-group-selection button:hover { background: var(--accent-bg); }
-#mapGroupSelectionOpen {
-  border-color: var(--map-selection-color);
-  background: var(--map-selection-color);
-  color: #fff;
-  font-weight: 600;
-}
-#mapGroupSelectionOpen:hover { background: color-mix(in srgb, var(--map-selection-color), #000 15%); }
 @media (max-width: 768px) {
   .map-group-selection { bottom: calc(var(--kg-bottom-inset, 0px) + 56px); }
 }

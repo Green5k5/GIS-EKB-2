@@ -137,18 +137,17 @@ function initMap() {
     .observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
   map.on("click", e => {
-    if (!e.selectionModifier) setMapEstateSelection(null);
+    if (!e.selectionModifier) closeSelected();
   });
   map.on("boxselect", ({ bounds }) => selectMapEstates(estateLayer.featuresInBox(bounds)));
-  document.getElementById("mapGroupSelectionOpen").addEventListener("click", openMapGroupInTable);
   document.getElementById("mapGroupSelectionClear").addEventListener("click", () => {
-    clearMapGroupSelection();
+    closeSelected();
     map.container.focus({ preventScroll: true });
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !document.getElementById("page-map").classList.contains("active") ||
         document.getElementById("scanModal")?.classList.contains("open")) return;
-    if (!map.cancelBoxSelection()) clearMapGroupSelection();
+    if (!map.cancelBoxSelection() && mapGroupSelection.size) closeSelected();
   }, { capture: true });
   map.on("basemaperror", () => {
     console.warn("Подложка недоступна: нет папки assets/basemap");
@@ -157,18 +156,9 @@ function initMap() {
 
 function syncMapGroupSelection() {
   estateLayer.setSelectedIds(mapGroupSelection);
-  refreshMapTableSelection();
   document.getElementById("mapGroupSelectionCount").textContent =
     mapGroupSelection.size ? `Выбрано усадеб: ${mapGroupSelection.size.toLocaleString("ru-RU")}` : "";
   document.getElementById("mapGroupSelection").hidden = mapGroupSelection.size === 0;
-}
-
-function openMapGroupInTable() {
-  if (!mapGroupSelection.size) return;
-  setTableScope(mapGroupSelection, { source: "Выборка с карты", label: "Выбранные усадьбы" });
-  document.querySelector('.nav-item[data-page="data"]').click();
-  document.getElementById("estateTableTitle").focus({ preventScroll: true });
-  scrollToEstateTable();
 }
 
 function selectMapEstates(features, toggle = false) {
@@ -182,13 +172,16 @@ function selectMapEstates(features, toggle = false) {
     if (toggle && mapGroupSelection.has(id)) mapGroupSelection.delete(id);
     else mapGroupSelection.add(id);
   }
+  if (mapTableSelectedId !== null && !mapGroupSelection.has(mapTableSelectedId)) closeSelected(true);
   syncMapGroupSelection();
+  refreshMapTableGroupSelection(true);
 }
 
 function clearMapGroupSelection() {
   if (!mapGroupSelection.size) return;
   mapGroupSelection.clear();
   syncMapGroupSelection();
+  refreshMapTableGroupSelection();
 }
 
 function setMapEstateSelection(id) {
@@ -297,7 +290,7 @@ function estatePopupHtml(item) {
 // Клик/касание по усадьбе: на компьютере — попап у точки,
 // на телефоне — карточка в нижней шторке (попап там мешает).
 function openEstate(item, e) {
-  setMapEstateSelection(item.id);
+  if (!mapGroupSelection.has(item.id)) setMapEstateSelection(item.id);
   if (!isMobileViewport()) {
     const at = e && e.latlng ? e.latlng : estateAnchor(item);
     map.openPopup(at, estatePopupHtml(item), { className: "custom-popup", maxWidth: 300 });

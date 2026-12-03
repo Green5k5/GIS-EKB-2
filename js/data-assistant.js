@@ -48,7 +48,7 @@ function initDataAssistant() {
     if (Array.isArray(data.map?.record_ids)) {
       const operation = data.tool_calls?.find(step => step.tool === 'query_database')?.arguments?.operation || '';
       setTableAIScope(data.map.record_ids, data.map.description, data.map.question, data.map.focus_ids || [], operation);
-    } else clearTableScope();
+    } else clearTableAIScope();
     const answerHtml = escapeHtml(data.answer).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
     const operations = {search:"Поиск записей",count:"Количество усадеб",group:"Частотность",distinct:"Различные значения",sum:"Суммарная площадь",mean:"Средняя площадь",median:"Медианная площадь",min:"Минимальная площадь",max:"Максимальная площадь",add:"Сложение",subtract:"Разность",multiply:"Произведение",divide:"Отношение",percentage:"Процент"};
     const fields = {surname:"Фамилия",name:"Имя",patronymic:"Отчество",settlement:"Поселение",street:"Улица",soslovie:"Сословие",buildingType:"Строение",area_sazh:"Площадь",num:"Номер усадьбы",sex:"Пол владельца",familyStatus:"Семейное положение",rank:"Чин",position:"Должность",serviceType:"Вид службы",servicePlace:"Место службы",registrationPlace:"Место приписки"};

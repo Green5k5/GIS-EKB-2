@@ -443,13 +443,13 @@ document.addEventListener("keydown", e => {
 });
 
 /* ===== Показ выбранного участка ===== */
-function closeSelected() {
+function closeSelected(keepMapGroup = false) {
   selectMapTableRow(null);
   const sec = document.getElementById("selectedSection");
   const card = document.getElementById("selectedCard");
   if (sec) sec.style.display = "none";
   if (card) card.innerHTML = "";
-  setMapEstateSelection(null);
+  if (!keepMapGroup || !mapGroupSelection.size) setMapEstateSelection(null);
   if (window.map) window.map.closePopup();
 }
 
@@ -460,7 +460,7 @@ function showSelected(item) {
   sec.style.display = "block";
 
   const fn = [item.surname, item.name, item.patronymic].filter(Boolean).join(" ");
-  let h = `<button type="button" class="selected-card-close" onclick="closeSelected()" aria-label="Закрыть карточку">×</button>
+  let h = `<button type="button" class="selected-card-close" onclick="closeSelected(true)" aria-label="Закрыть карточку">×</button>
            <div class="selected-title">Усадьба №${esc(formatNum(item.num))}</div>
            <div class="selected-owner">${esc(fn)}</div>`;
 

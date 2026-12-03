@@ -12,9 +12,9 @@ function setup() {
       hidden: false, value: '', innerHTML: '', textContent: '',
       classList: { toggle() {}, remove() {} }, setAttribute() {},
       insertAdjacentHTML(_position, content) { this.innerHTML += content; },
-      click() { this.clicked = true; },
+      addEventListener(type, listener) { this[type] = listener; },
       focus() { this.focused = true; },
-      scrollIntoView() { this.scrolled = true; },
+      scrollIntoView() { this.revealed = true; },
     });
     return elements.get(id);
   };
@@ -28,11 +28,34 @@ function setup() {
     FILTERS: [{ key: 'settlement' }], publicSite: undefined, window: {},
     requestAnimationFrame(callback) { frames.set(++frameId, callback); return frameId; },
     cancelAnimationFrame(id) { frames.delete(id); },
-    document: { addEventListener() {}, getElementById: element, querySelector: element, querySelectorAll: () => [] },
+    document: {
+      addEventListener() {}, getElementById: element, querySelectorAll: () => [],
+      querySelector(selector) {
+        const row = selector.match(/^#mapTableBody tr\[data-id="(\d+)"\]$/);
+        if (row && !element('mapTableBody').innerHTML.includes(`data-id="${row[1]}"`)) return null;
+        return element(selector);
+      },
+    },
     update() {}, esc: String, formatNum: String, formatArchiveSource: String,
   });
   for (const file of ['utils', 'map', 'filters', 'table-model', 'table', 'map-table']) vm.runInContext(fs.readFileSync(`js/${file}.js`, 'utf8'), context);
-  vm.runInContext('initFiltersState(); mapTableOpen = true;', context);
+  vm.runInContext(`
+    initFiltersState();
+    mapTableOpen = true;
+    estateLayer = {
+      selectedId: null, selectedIds: [],
+      byId: new Map(allData.map(record => [record.id, record])),
+      setSelectedIds(ids) {
+        this.selectedIds = [...ids];
+        this.selectedId = ids.size === 1 ? this.selectedIds[0] : null;
+      },
+      setSelected(id) { this.setSelectedIds(new Set(id === null ? [] : [id])); }
+    };
+    function closeSelected(keepMapGroup = false) {
+      selectMapTableRow(null);
+      if (!keepMapGroup || !mapGroupSelection.size) setMapEstateSelection(null);
+    }
+  `, context);
   return { context, element, run: code => vm.runInContext(code, context),
     flushFrames() {
       while (frames.size) {
@@ -57,6 +80,7 @@ test('map table replaces pending batches and highlights a row appended after sel
   assert.equal((body.innerHTML.match(/data-id=/g) || []).length, 75);
   assert.doesNotMatch(body.innerHTML, /data-id="1"/);
   assert.match(body.innerHTML, /data-id="140" aria-selected="true"/);
+  assert.equal(element('#mapTableBody tr[data-id="140"]').revealed, true);
 });
 
 test('map table uses the exact search and sidebar selection, including zero results', () => {
@@ -82,28 +106,35 @@ test('map table highlights group selections in later batches', () => {
   assert.match(html, /data-id="67" aria-selected="false"/);
 });
 
-test('opening selected estates transfers exactly those rows to the analysis table', () => {
+test('map group selection opens the panel immediately and follows changes in either direction', () => {
   const { run, element } = setup();
   run(`
-    setTableAIScope([2], 'Ответ помощника', 'Старый вопрос', [2], 'max');
-    tableState.city = 'Екатеринбург';
-    tableState.query = 'Павел';
-    tableState.filters.set('area_sazh', {values: null, min: '200', max: ''});
-    mapGroupSelection.add(1).add(3);
-    openMapGroupInTable();
+    initMapTable();
+    mapTableOpen = false;
+    selectMapEstates([allData[0], allData[2]]);
   `);
-  assert.equal(element('.nav-item[data-page="data"]').clicked, true);
-  assert.equal(element('estateTableTitle').focused, true);
-  assert.equal(element('estateTableSection').scrolled, true);
-  assert.equal(element('tableScopeSource').textContent, 'Выборка с карты');
-  assert.deepEqual(Array.from(run('tableRows.map(record => record.id)')), [1, 3]);
-  assert.match(element('tableSelectionStats').innerHTML, /<b>400<\/b>/);
-  assert.equal(run('tableState.focus.size'), 0);
+  assert.equal(element('mapTablePanel').hidden, false);
+  assert.equal(element('mapTableTitle').focused, undefined);
+  assert.equal(element('mapTableSelectionTools').hidden, false);
+  assert.match(element('mapTableCount').textContent, /2$/);
+  assert.match(element('mapTableSelectionStats').textContent, /400 саж²/);
+  assert.match(element('mapTableBody').innerHTML, /data-id="1"/);
+  assert.match(element('mapTableBody').innerHTML, /data-id="3"/);
+  assert.doesNotMatch(element('mapTableBody').innerHTML, /data-id="2"/);
+  assert.equal(run('tableState.scope'), null);
 
-  run('mapGroupSelection.clear(); tableState.query = "Иванов"; filterTable();');
-  assert.deepEqual(Array.from(run('tableRows.map(record => record.id)')), [3]);
-  run('clearTableScope();');
-  assert.deepEqual(Array.from(run('tableRows.map(record => record.id)')), [1, 2, 3]);
+  run('showMapTableRow({dataset: {id: "1"}}, true);');
+  assert.doesNotMatch(element('mapTableBody').innerHTML, /data-id="1"/);
+  assert.deepEqual(Array.from(run('estateLayer.selectedIds')), [3]);
+  element('mapTableShowAll').click();
+  assert.equal(element('mapTableSelectionTools').hidden, true);
+  assert.equal((element('mapTableBody').innerHTML.match(/data-id=/g) || []).length, 3);
+  assert.equal(run('mapGroupSelection.size'), 0);
+  assert.deepEqual(Array.from(run('estateLayer.selectedIds')), []);
+  assert.equal(element('mapTableTitle').focused, true);
+  run('showMapTableRow({dataset: {id: "2"}}, true);');
+  assert.match(element('mapTableBody').innerHTML, /data-id="2" aria-selected="true"/);
+  assert.deepEqual(Array.from(run('estateLayer.selectedIds')), [2]);
 });
 
 test('transferred IDs reset stale map filters and remain the base of further searches', () => {

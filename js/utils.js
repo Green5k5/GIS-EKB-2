@@ -80,7 +80,7 @@ function clearAll() {
 }
 
 // Фокус на объекте
-function focusOnItem(id) {
+function focusOnItem(id, keepMapGroup = false) {
   const item = allData.find(d => d.id === id);
   if (!item || !item.lat || !item.lng) return;
   const mapPage = document.getElementById("page-map");
@@ -89,7 +89,7 @@ function focusOnItem(id) {
   if (window.map && window.map.flyTo) {
     window.map.flyTo([item.lat, item.lng], 17, { duration: 1 });
   }
-  setMapEstateSelection(item.id);
+  if (!keepMapGroup) setMapEstateSelection(item.id);
   if (typeof showSelected === 'function') showSelected(item);
   
   const searchResults = document.getElementById("searchResults");

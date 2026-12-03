@@ -142,12 +142,7 @@ function applyGlossaryFilter(term) {
     }
 
     // 3. Обновляем интерфейс и карту
-    if (typeof renderFilters === 'function') renderFilters();
-    if (typeof renderActiveTags === 'function') renderActiveTags();
-
-    const filtered = getFiltered();
-    if (typeof renderMap === 'function') renderMap(filtered);
-    if (typeof updateStats === 'function') updateStats(filtered);
+    if (typeof update === 'function') update();
 
     // 3a. Приближаем карту к выборке. Страница карты только что стала видимой,
     // поэтому zoomToSelection сначала пересчитывает размер холста.

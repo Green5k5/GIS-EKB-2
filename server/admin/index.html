@@ -409,7 +409,7 @@
     <div id="toast" class="toast" role="status" hidden></div>
     <dialog id="confirmDialog">
       <form method="dialog">
-        <button class="dialog-close" value="cancel" aria-label="Закрыть">
+        <button type="button" class="dialog-close" data-dialog-cancel aria-label="Закрыть">
           ×
         </button>
         <p class="eyebrow">МАСТЕРСКАЯ КАРТЫ</p>
@@ -419,8 +419,8 @@
           >Комментарий<input id="releaseNote" placeholder="Что изменилось?"
         /></label>
         <div class="dialog-actions">
-          <button class="secondary" value="cancel">Отмена</button
-          ><button id="dialogAccept" class="primary" value="ok">
+          <button type="button" class="secondary" data-dialog-cancel>Отмена</button
+          ><button type="submit" id="dialogAccept" class="primary" value="ok">
             Продолжить
           </button>
         </div>
@@ -460,6 +460,6 @@
     <script src="/js/layers.js?v=20261108-confluences"></script>
     <script src="/js/table-model.js?v=4"></script>
     <script src="/js/glossary-icons.js?v=1"></script>
-    <script type="module" src="/admin/admin.js?v=responsive-workspace"></script>
+    <script type="module" src="/admin/admin.js?v=confirm-enter"></script>
   </body>
 </html>
