@@ -6,8 +6,8 @@ PHP-версия для Linux использует PHP 8.3+, SQLite и гото�
 ./start.sh
 ```
 
-Для локалки использовать команду powershell 
-`Set-Location 'C:\xampp\htdocs\gis-ekb`
+Для локалки использовать команду POWERSHELL!
+`Set-Location 'C:\#\#\gis-ekb`
 `.\.runtime\php\php.exe -c .\.runtime\php.ini -d extension=pdo_sqlite -d extension=zip -d extension=gd -S 127.0.0.1:8094 -t public public/index.php`
 
 Для хостинга запустите `./start.sh --setup-only` и укажите каталог `public/` как корень домена. [Требования PHP, настройки FastCGI и перенос базы](docs/DEPLOYMENT.md).
