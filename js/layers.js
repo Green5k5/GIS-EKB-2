@@ -25,6 +25,34 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
   // У стены — маленький, чтобы бастионы сохранили форму.
   var SMOOTH_M = { street: 45, river: 70, riverbed: 70, fortress: 12 };
 
+  // Переименование подписей улиц на плане. Ключ — название «ниточки» на плане,
+  // label — как подписано на карте, registry — значение поля «Улица» в реестре
+  // усадеб (по клику выбираются усадьбы именно этой улицы).
+  var STREET_RENAMES = {
+    "Романова": { label: "Береговая / Романова улица", registry: "Береговая улица" },
+    "Соколова": { label: "Швецова / Соколова улица", registry: "Швецова улица" },
+    "Завальна": { label: "Новая за валом / Завальна улица", registry: "Новая за валом" },
+    "Турчаниновска": {
+      label: "По течению реки Исети по правую сторону / Турчаниновска улица",
+      registry: "По течению реки Исети по правую сторону"
+    },
+    "Лягушья": { label: "Лягуший порядок / Лягушья улица", registry: "Лягуший порядок улица" }
+  };
+
+  // Улицы, от подписей которых «отвязано» окошко выбора усадеб (клик только
+  // показывает название). Опознаются по названию и первой точке линии,
+  // потому что на плане несколько улиц называются «Береговая».
+  var UNBOUND_STREETS = [
+    { name: "Береговая", lat: 56.8343724, lng: 60.6070095 }
+  ];
+  function isUnboundStreet(f) {
+    var p = f.lines && f.lines[0] && f.lines[0][0];
+    if (!p) return false;
+    return UNBOUND_STREETS.some(function (u) {
+      return u.name === f.name && Math.abs(p[0] - u.lat) < 1e-4 && Math.abs(p[1] - u.lng) < 1e-4;
+    });
+  }
+
   var STYLE = {
     spec: {
       street: { widthM: 7.5, minPx: [[10, 0.6], [13, 1], [14, 1.5], [15, 3.2], [16, 5.2], [17, 7]], maxPx: 26 },
@@ -96,7 +124,13 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
       if (open.length) features.push({ kind: "river", name: f.name, joinTo: f.name === "Исеть" ? null : "Исеть", lines: open, label: label });
     });
     vectorLayersData.streets.forEach(function (f) {
-      features.push({ kind: "street", streetName: f.name, lines: f.lines, label: f.name ? "ул. " + f.name : "" });
+      var rename = STREET_RENAMES[f.name];
+      features.push({
+        kind: "street", streetName: f.name, lines: f.lines,
+        label: rename ? rename.label : (f.name ? "ул. " + f.name : ""),
+        registryStreet: rename ? rename.registry : null,
+        selectable: !isUnboundStreet(f)
+      });
     });
     vectorLayersData.fortress.forEach(function (f) {
       features.push({ kind: "fortress", lines: f.lines, label: "Екатеринбургская крепость" });
