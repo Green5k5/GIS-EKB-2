@@ -80,34 +80,19 @@ function initSearch() {
     if (clr) clr.className = "search-clear" + (this.value ? " show" : "");
     searchQuery = this.value.trim();
     if (typeof update === 'function') update();
-    setMapTable(true);
+    // Таблица участков при поиске сама не открывается (открывается кнопкой)
     zoomToSelection();
   });
 }
 
-function showSearchResults(q, filtered) {
+function showSearchResults() {
+  // Выпадающий список под строкой поиска убран: результаты видны на карте
+  // (и в таблице участков, если она открыта). Функция оставлена как «пустышка»,
+  // чтобы не менять вызовы в других файлах.
   const res = document.getElementById("searchResults");
   if (!res) return;
-  if (!q || q.length < 2) {
-    res.className = "search-results";
-    res.innerHTML = "";
-    return;
-  }
-  const matches = (filtered ?? getFiltered()).slice(0, 15);
-  if (!matches.length) {
-    res.className = "search-results";
-    res.innerHTML = "";
-    return;
-  }
-  let html = "";
-  matches.forEach(d => {
-    const fn = [d.surname, d.name, d.patronymic].filter(Boolean).join(" ");
-    html += `<div class="search-result" onclick="focusOnItem(${d.id})">
-              <b>${esc(fn)}</b> <span style="color:var(--muted);font-size:10px">${esc(d.settlement)}, №${esc(formatNum(d.num))}</span>
-            </div>`;
-  });
-  res.innerHTML = html;
-  res.className = "search-results show";
+  res.className = "search-results";
+  res.innerHTML = "";
 }
 
 /* =====================================================================

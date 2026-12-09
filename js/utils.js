@@ -94,22 +94,6 @@ function focusOnItem(id, keepMapGroup = false) {
   
   const searchResults = document.getElementById("searchResults");
   if (searchResults) searchResults.className = "search-results";
-  
-  const sec = document.getElementById("selectedSection");
-  if (sec) {
-    const existing = sec.querySelector(".search-back");
-    if (!existing) {
-      const back = document.createElement("div");
-      back.className = "search-back";
-      back.textContent = "← Назад к результатам поиска";
-      back.onclick = function() {
-        sec.style.display = "none";
-        const results = document.getElementById("searchResults");
-        if (results) results.className = "search-results show";
-      };
-      sec.insertBefore(back, sec.firstChild);
-    }
-  }
 }
 // Поиск по ФИО: запрос разбивается на слова, каждое слово должно
 // встретиться в имени/фамилии/отчестве. Работает по отдельным частям

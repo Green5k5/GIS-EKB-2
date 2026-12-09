@@ -1008,7 +1008,7 @@
       }
       return best;
     }
-    tooltipFor(f) { return f.kind === 'street' && this.onFeatureClick ? f.label + ' · выбрать усадьбы' : f.label; }
+    tooltipFor(f) { return f.kind === 'street' && this.onFeatureClick && f.selectable !== false ? f.label + ' · выбрать усадьбы' : f.label; }
     onHit(f, e) {
       const map = this._map;
       if (!map || e.selectionModifier) return;
