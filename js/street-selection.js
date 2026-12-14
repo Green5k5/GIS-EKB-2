@@ -16,7 +16,16 @@ function resolveHistoricStreet(name, records = allData) {
     if (!groups.has(key)) groups.set(key, { name: record.street, values: new Set(), ids: [] });
     const group = groups.get(key); group.values.add(record.street); group.ids.push(Number(record.id));
   });
+  const aliases = {
+    'лосевская / мокрая': 'Лосевская улица',
+    'лосевская / вознесенская': 'Лосевская улица',
+    'волчий порядок / волчья': 'Волчий порядок улица'
+  };
   const key = historicStreetName(name), stem = historicStreetStem(name);
+  if (aliases[key] && !groups.has(key)) {
+    const group = groups.get(historicStreetName(aliases[key]));
+    if (group) return { direct: group, candidates: [group] };
+  }
   const exact = [...groups].filter(([value]) => value === key || historicStreetStem(value) === stem).map(([, group]) => group);
   // These spellings are offered for confirmation, not silently treated as synonyms.
   const suggestions = {
@@ -42,7 +51,8 @@ function selectHistoricStreet(feature, event) {
   const label = feature.streetName || feature.label.replace(/^ул\.\s*/u, '');
   const match = resolveHistoricStreet(label);
   const apply = group => {
-    applyDatabaseMapFilter(group.ids, [...group.values].join(' / '), 'Подпись на историческом плане: ' + label, { kind: 'street', streetId: feature.id });
+    const description = feature.label === label ? label : [...group.values].join(' / ');
+    applyDatabaseMapFilter(group.ids, description, 'Подпись на историческом плане: ' + label, { kind: 'street', streetId: feature.id });
     map.closePopup(); map.hideTooltip();
   };
   if (match.direct) { apply(match.direct); return true; }

@@ -77,6 +77,59 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
     return { north: north, south: south };
   }
 
+  const originalStreets = new Map(vectorLayersData.streets.map(f => [f.name, JSON.stringify(f.lines)]));
+
+  function correctPlanStreets(features) {
+    const streets = new Map(features.filter(f => f.kind === "street").map(f => [f.streetName, f]));
+    function original(name) {
+      const street = streets.get(name);
+      return street && JSON.stringify(street.lines) === originalStreets.get(name) ? street : null;
+    }
+    function add(name, line) {
+      if (!streets.has(name)) features.push({ kind: "street", streetName: name, label: name, lines: [line] });
+    }
+
+    for (const [name, lat] of [["Мокрая", 56.8388541], ["Вознесенская", 56.8390122]]) {
+      const street = original(name);
+      if (!street) continue;
+      const { north, south } = splitAtLat(street.lines[0], lat);
+      street.lines = [north];
+      add("Лосевская / " + name + " улица", south);
+    }
+
+    const cathedral = original("Соборна");
+    if (cathedral) cathedral.lines = [splitAtLat(cathedral.lines[0], 56.8388136).south];
+    const wolf = original("Волчья");
+    if (wolf) {
+      wolf.lines = [splitAtLat(wolf.lines[0], 56.8368834).south];
+      wolf.streetName = wolf.label = "Волчий порядок / Волчья улица";
+    }
+
+    const nazemskaya = original("Наземская");
+    const nazemka = original("Верхняя Наземка");
+    if (nazemskaya && nazemka) {
+      nazemka.lines = [[
+        ...nazemskaya.lines[0], [56.8399872, 60.6135263], [56.8393859, 60.6137653], ...nazemka.lines[0]
+      ]];
+      nazemka.label = nazemka.streetName;
+      features.splice(features.indexOf(nazemskaya), 1);
+    }
+
+    if (original("Мала Богоявленска")) add("Магистратская улица", [
+      [56.8372793, 60.5959807], [56.8370793, 60.5960722], [56.8366680, 60.5963668],
+      [56.8361011, 60.5966208], [56.8359955, 60.5968646], [56.8358288, 60.5973624],
+      [56.8357010, 60.5976266]
+    ]);
+    if (original("Уктуска")) add("Улица у Сенного рынка", [
+      [56.8339580, 60.5977505], [56.8339580, 60.5982258], [56.8340020, 60.5986427],
+      [56.8340300, 60.5991253], [56.8341220, 60.5997031], [56.8341300, 60.5998786]
+    ]);
+    if (original("Семенова")) add("Рогалева улица", [
+      [56.8370657, 60.6073457], [56.8370778, 60.6077672],
+      [56.8371223, 60.6083884], [56.8371264, 60.6086768]
+    ]);
+  }
+
   window.createHistoricalLayer = function (source, onFeatureClick) {
     var vectorLayersData = source;
     var features = [];
@@ -101,6 +154,8 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
     vectorLayersData.fortress.forEach(function (f) {
       features.push({ kind: "fortress", lines: f.lines, label: "Екатеринбургская крепость" });
     });
+
+    correctPlanStreets(features);
 
     // Выше исторических планов (100), ниже усадеб (300)
     var layer = new Kartograf.HistoricLayer(features, {
