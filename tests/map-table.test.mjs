@@ -10,7 +10,7 @@ function setup() {
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
       hidden: false, value: '', innerHTML: '', textContent: '',
-      classList: { toggle() {}, remove() {} }, setAttribute() {},
+      classList: { toggle() {}, remove() {}, contains() { return false; } }, setAttribute() {},
       insertAdjacentHTML(_position, content) { this.innerHTML += content; },
       addEventListener(type, listener) { this[type] = listener; },
       focus() { this.focused = true; },
@@ -67,17 +67,19 @@ function setup() {
   };
 }
 
-test('map table replaces pending batches and highlights a row appended after selection', () => {
+test('map table mounts a bounded window and reveals an offscreen selection after filtering', () => {
   const { run, element, flushFrames } = setup();
   run(`
     allData = Array.from({length: 140}, (_, index) => ({id: index + 1, num: String(index + 1)}));
     renderMapTable(allData);
   `);
   const body = element('mapTableBody');
-  assert.equal((body.innerHTML.match(/data-id=/g) || []).length, 64);
+  assert.ok((body.innerHTML.match(/data-id=/g) || []).length < 40);
+  assert.doesNotMatch(body.innerHTML, /data-id="140"/);
   run('renderMapTable(allData.slice(65)); selectMapTableRow(140);');
   flushFrames();
-  assert.equal((body.innerHTML.match(/data-id=/g) || []).length, 75);
+  assert.ok((body.innerHTML.match(/data-id=/g) || []).length < 40);
+  assert.ok(element('mapTableViewport').scrollTop > 0);
   assert.doesNotMatch(body.innerHTML, /data-id="1"/);
   assert.match(body.innerHTML, /data-id="140" aria-selected="true"/);
   assert.equal(element('#mapTableBody tr[data-id="140"]').revealed, true);
@@ -92,12 +94,15 @@ test('map table uses the exact search and sidebar selection, including zero resu
   assert.match(element('mapTableBody').innerHTML, /Усадьбы не найдены/);
 });
 
-test('map table highlights group selections in later batches', () => {
+test('map table highlights group selections when scrolling to later rows', () => {
   const { run, element, flushFrames } = setup();
   run(`
+    initMapTable();
     allData = Array.from({length: 70}, (_, index) => ({id: index + 1, num: String(index + 1)}));
     renderMapTable(allData);
     mapGroupSelection.add(65).add(70);
+    document.getElementById('mapTableViewport').scrollTop = 60 * mapRowHeight;
+    document.getElementById('mapTableViewport').scroll();
   `);
   flushFrames();
   const html = element('mapTableBody').innerHTML;
@@ -106,20 +111,23 @@ test('map table highlights group selections in later batches', () => {
   assert.match(html, /data-id="67" aria-selected="false"/);
 });
 
-test('map group selection opens the panel immediately and follows changes in either direction', () => {
+test('marking estates keeps the full list until the shared selection filter is applied', () => {
   const { run, element } = setup();
   run(`
     initMapTable();
+    update = () => renderMapTable(getFiltered());
     mapTableOpen = false;
     selectMapEstates([allData[0], allData[2]]);
   `);
   assert.equal(element('mapTablePanel').hidden, false);
   assert.equal(element('mapTableTitle').focused, undefined);
   assert.equal(element('mapTableSelectionTools').hidden, false);
-  assert.match(element('mapTableCount').textContent, /2$/);
-  assert.match(element('mapTableSelectionStats').textContent, /400 саж²/);
+  assert.equal(element('mapTableTitle').textContent, 'Выбрано участков: 2');
+  assert.equal(element('mapTableSelectionStats').textContent, 'Средняя площадь: 200 саж²');
   assert.match(element('mapTableBody').innerHTML, /data-id="1"/);
   assert.match(element('mapTableBody').innerHTML, /data-id="3"/);
+  assert.match(element('mapTableBody').innerHTML, /data-id="2" aria-selected="false"/);
+  element('mapTableOnly').click();
   assert.doesNotMatch(element('mapTableBody').innerHTML, /data-id="2"/);
   assert.equal(run('tableState.scope'), null);
 
@@ -133,7 +141,8 @@ test('map group selection opens the panel immediately and follows changes in eit
   assert.deepEqual(Array.from(run('estateLayer.selectedIds')), []);
   assert.equal(element('mapTableTitle').focused, true);
   run('showMapTableRow({dataset: {id: "2"}}, true);');
-  assert.match(element('mapTableBody').innerHTML, /data-id="2" aria-selected="true"/);
+  assert.equal(run('isMapTableRowSelected(2)'), true);
+  assert.equal(run('getFiltered().length'), 3);
   assert.deepEqual(Array.from(run('estateLayer.selectedIds')), [2]);
 });
 
@@ -154,12 +163,16 @@ test('map search supports estate numbers, streets, mixed owner tokens and е/ё'
   }
 });
 
-test('map table shares data columns and formatting without adding its own filters', () => {
+test('map table uses the same attribute filters and sort order as the data table', () => {
   const { run, element } = setup();
   run("allData[0].sex = 'Мужчины'; allData[0].familyStatus = 'Женат'; allData[0].notes = 'Сведения из реестра'; renderMapTable(allData);");
   assert.match(element('mapTableHead').innerHTML, />Пол</);
   assert.match(element('mapTableBody').innerHTML, /Мужчины/);
   assert.doesNotMatch(element('mapTableHead').innerHTML, /data-filter-column/);
+  assert.doesNotMatch(element('mapTableBody').innerHTML, /data-estate-check/);
+  run("tableState.sort = {key:'num',direction:'asc'}; tableState.filters.set('settlement', {values:new Set(['Уктус']),min:'',max:''});");
+  assert.deepEqual(Array.from(run('getFiltered().map(r => r.id)')), [3, 1]);
+  run('tableState.filters.clear(); tableState.sort = null;');
   run('tableState.visible = new Set(EstateTable.columns.map(c => c.key)); renderMapTable(allData);');
   assert.equal((element('mapTableHead').innerHTML.match(/scope="col"/g) || []).length, 25);
   assert.match(element('mapTableBody').innerHTML, /Женат/);

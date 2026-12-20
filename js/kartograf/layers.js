@@ -187,9 +187,16 @@
       this.interactive = true;
     }
     setFeatures(list) {
+      this._projections ||= new WeakMap();
       this.features = list.map(f => {
         const out = Object.assign({}, f);
         if (f.rings) {
+          const cached = f.cacheGeometry && this._projections.get(f.rings);
+          if (cached) {
+            out.w = cached.w;
+            out.bbox = cached.bbox;
+            return out;
+          }
           out.w = f.rings.map(r => {
             const a = new Float64Array(r.length * 2);
             r.forEach((p, i) => { const q = project(p[0], p[1]); a[i * 2] = q.x; a[i * 2 + 1] = q.y; });
@@ -198,6 +205,7 @@
           let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
           out.w.forEach(a => { for (let i = 0; i < a.length; i += 2) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); } });
           out.bbox = [x0, y0, x1, y1];
+          if (f.cacheGeometry) this._projections.set(f.rings, { w: out.w, bbox: out.bbox });
         } else {
           const q = project(f.center[0], f.center[1]);
           out.px = q.x; out.py = q.y;
@@ -1008,7 +1016,7 @@
       }
       return best;
     }
-    tooltipFor(f) { return f.kind === 'street' && this.onFeatureClick ? f.label + ' · выбрать усадьбы' : f.label; }
+    tooltipFor(f) { return f.kind === 'street' && this.onFeatureClick && f.selectable !== false ? f.label + ' · выбрать усадьбы' : f.label; }
     onHit(f, e) {
       const map = this._map;
       if (!map || e.selectionModifier) return;

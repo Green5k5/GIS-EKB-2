@@ -1,9 +1,9 @@
 /* Header preview based on the supplied artwork. */
 .nav {
   height: 64px;
-  padding: 3px 24px 0;
-  border-top: 4px solid #343e2e;
-  border-bottom: 1px solid #a4a09c;
+  padding: 0 24px;
+  border: 0;
+  box-shadow: none;
   gap: 0;
 }
 

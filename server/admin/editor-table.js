@@ -1,4 +1,4 @@
-import { button, el, escapeHtml, field, formatNumber, glyph, loadEditorStyles, searchBox, selectInput, textInput } from "./editor-dom.js?v=virtual-rows";
+import { button, el, escapeHtml, field, formatNumber, glyph, loadEditorStyles, searchBox, selectInput, textInput } from "./editor-dom.js?v=theme-3";
 
 export const jsonRecordFields = ["extra", "sourceData"];
 export const numericRecordFields = ["area_sazh", "lat", "lng"];
@@ -265,7 +265,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
   caseLabel.append(matchCase, " Учитывать регистр");
   const replaceFields = el("div", "editor-replace-fields");
   replaceFields.append(field("Заменить на", replacement),
-    field("Столбец", columnPicker), field("Усадьбы", scopePicker));
+    field("Атрибут", columnPicker), field("Усадьбы", scopePicker));
   const replaceOptions = el("div", "editor-replace-options");
   replaceOptions.append(wholeLabel, caseLabel);
   const replaceSummary = el("p", "editor-replace-summary");
@@ -332,7 +332,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
   const replaceFieldsByColumn = replaceColumns.map(column => [columnFields(column.key)[0], column.label]);
   const textKeys = replaceFieldsByColumn.map(([key]) => key)
     .filter(key => key !== "settlementId" && !numericRecordFields.includes(key) && !jsonRecordFields.includes(key));
-  for (const [key, label] of [["", "Все текстовые столбцы"], ...replaceFieldsByColumn])
+  for (const [key, label] of [["", "Все текстовые атрибуты"], ...replaceFieldsByColumn])
     columnPicker.add(new Option(label, key));
 
   function updateSearchMode() {
@@ -442,7 +442,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
       filter.setAttribute("aria-pressed", String(name === city));
       cities.append(filter);
     }
-    pickerLabel.replaceChildren(glyph("table"), el("span", "", "Столбцы · " + visibleColumns.size), glyph("chevron"));
+    pickerLabel.replaceChildren(glyph("table"), el("span", "", "Атрибуты · " + visibleColumns.size), glyph("chevron"));
     choices.replaceChildren();
     for (const column of columns) {
       const input = el("input");
@@ -455,7 +455,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
           visibleColumns.delete(column.key);
           if (filterColumn === column.key) filterColumn = null;
         }
-        pickerLabel.querySelector("span").textContent = "Столбцы · " + visibleColumns.size;
+        pickerLabel.querySelector("span").textContent = "Атрибуты · " + visibleColumns.size;
         draw(true);
       };
       const label = el("label");
@@ -698,7 +698,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
         head.querySelector(`[data-sort-column="${key}"]`)?.focus();
       });
       sortButton.dataset.sortColumn = key;
-      sortButton.title = "Сортировать по столбцу «" + label + "»";
+      sortButton.title = "Сортировать по атрибуту «" + label + "»";
       group.append(sortButton);
       if (enabled.has(key)) {
         const toggle = button("Фильтр: " + label, () => {

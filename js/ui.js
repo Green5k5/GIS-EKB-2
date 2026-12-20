@@ -1,32 +1,27 @@
 // Навигация между страницами
+function activateSitePage(pg) {
+  if (!document.getElementById("page-" + pg)) pg = "map";
+  document.querySelectorAll(".nav-item[data-page]").forEach(n => n.classList.toggle("active", n.dataset.page === pg));
+  document.querySelectorAll(".page").forEach(page => page.classList.toggle("active", page.id === "page-" + pg));
+  document.getElementById("navCounter").style.display = pg === "map" ? "block" : "none";
+}
+
+// Each tab keeps its own page across reloads. New visits still open the map.
+activateSitePage(history.state?.gisPage || "map");
+
 function initNavigation() {
   document.querySelectorAll(".nav-item").forEach(el => {
     el.addEventListener("click", function (e) {
       e.preventDefault();
       const pg = this.dataset.page;
-      document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
-      document.querySelectorAll(`.nav-item[data-page="${pg}"]`).forEach(n => n.classList.add("active"));
-      document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
-      document.getElementById("page-" + pg).classList.add("active");
+      activateSitePage(pg);
+      history.replaceState({ ...history.state, gisPage: pg }, "");
       if (pg === "info") renderInfographics();
+      if (pg === "data") renderEstateTable();
       closeMobile();
       if (pg !== "map" && typeof setMobileSidebar === "function") setMobileSidebar(false);
 
-      const navCounter = document.getElementById("navCounter");
-      if (navCounter) navCounter.style.display = pg === "map" ? "block" : "none";
-
-      const mapEl = document.getElementById("map");
-      const sidebar = document.querySelector(".sidebar");
-      if (pg === "map") {
-        if (mapEl) mapEl.style.visibility = "visible";
-        if (sidebar) sidebar.style.visibility = "visible";
-        setTimeout(() => {
-          if (window.map) window.map.invalidateSize();
-        }, 100);
-      } else {
-        if (mapEl) mapEl.style.visibility = "hidden";
-        if (sidebar) sidebar.style.visibility = "hidden";
-      }
+      if (pg === "map") window.map?.invalidateSize();
     });
   });
 }
@@ -80,34 +75,19 @@ function initSearch() {
     if (clr) clr.className = "search-clear" + (this.value ? " show" : "");
     searchQuery = this.value.trim();
     if (typeof update === 'function') update();
-    setMapTable(true);
+    // Таблица участков при поиске сама не открывается (открывается кнопкой)
     zoomToSelection();
   });
 }
 
-function showSearchResults(q, filtered) {
+function showSearchResults() {
+  // Выпадающий список под строкой поиска убран: результаты видны на карте
+  // (и в таблице участков, если она открыта). Функция оставлена как «пустышка»,
+  // чтобы не менять вызовы в других файлах.
   const res = document.getElementById("searchResults");
   if (!res) return;
-  if (!q || q.length < 2) {
-    res.className = "search-results";
-    res.innerHTML = "";
-    return;
-  }
-  const matches = (filtered ?? getFiltered()).slice(0, 15);
-  if (!matches.length) {
-    res.className = "search-results";
-    res.innerHTML = "";
-    return;
-  }
-  let html = "";
-  matches.forEach(d => {
-    const fn = [d.surname, d.name, d.patronymic].filter(Boolean).join(" ");
-    html += `<div class="search-result" onclick="focusOnItem(${d.id})">
-              <b>${esc(fn)}</b> <span style="color:var(--muted);font-size:10px">${esc(d.settlement)}, №${esc(formatNum(d.num))}</span>
-            </div>`;
-  });
-  res.innerHTML = html;
-  res.className = "search-results show";
+  res.className = "search-results";
+  res.innerHTML = "";
 }
 
 /* =====================================================================
@@ -472,7 +452,7 @@ function showSelected(item) {
     ["Служба", item.serviceType],
     ["Место приписки", item.registrationPlace],
     ["Место службы", item.servicePlace],
-    ["Улица", item.street],
+    ...estatePlanRows(item),
     ["Площадь", item.area_sazh ? item.area_sazh + " саж." : ""],
     ["Источник", formatArchiveSource(item.source)]
   ].forEach(f => {
@@ -510,7 +490,7 @@ function showSelected(item) {
     setMobileSidebar(true);
     window.setTimeout(() => {
       const content = document.getElementById("sidebarContent");
-      if (content) content.scrollTo({ top: Math.max(0, sec.offsetTop - 72), behavior: "smooth" });
+      if (content) content.scrollTo({ top: Math.max(0, sec.offsetTop - 72), behavior: motionAllowed() ? "smooth" : "instant" });
     }, 220);
   }
 }

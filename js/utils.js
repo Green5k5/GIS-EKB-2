@@ -1,5 +1,29 @@
 // Вспомогательные функции
 
+function motionAllowed() {
+  return !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+}
+
+const resultTransitions = new WeakMap();
+function softenResults(element) {
+  if (!element?.animate || !motionAllowed() || !element.clientHeight) return;
+  // Don't restart the fade for every keystroke during fast typing.
+  if (resultTransitions.get(element)?.playState === "running") return;
+  resultTransitions.set(element, element.animate([{ opacity: .78 }, { opacity: 1 }],
+    { duration: 180, easing: "ease-out" }));
+}
+
+function animateListHeight(section, from) {
+  if (!section.animate || !motionAllowed()) return;
+  resultTransitions.get(section)?.cancel();
+  const to = section.offsetHeight;
+  if (from === to) return;
+  resultTransitions.set(section, section.animate([
+    { height: from + "px", overflow: "clip" },
+    { height: to + "px", overflow: "clip" }
+  ], { duration: 180, easing: "cubic-bezier(.2,.7,.25,1)" }));
+}
+
 // Экранирование HTML
 function esc(s) {
   if (s === undefined || s === null) return '';
@@ -73,9 +97,7 @@ function clearSearch() {
 
 // Очистка всех фильтров
 function clearAll() {
-  if (typeof resetAllFilters === 'function') resetAllFilters();
-  clearSearch();
-  if (typeof update === 'function') update();
+  resetAllFilters();
   if (typeof zoomToSelection === 'function') zoomToSelection();
 }
 
@@ -87,39 +109,34 @@ function focusOnItem(id, keepMapGroup = false) {
   const mapNav = document.querySelector('.nav-item[data-page="map"]');
   if (mapNav && mapPage && !mapPage.classList.contains("active")) mapNav.click();
   if (window.map && window.map.flyTo) {
-    window.map.flyTo([item.lat, item.lng], 17, { duration: 1 });
+    const zoom = 17;
+    const shift = mapTableInset() * 180 / (256 * 2 ** zoom);
+    window.map.flyTo([item.lat, item.lng - shift], zoom, { duration: 1 });
   }
   if (!keepMapGroup) setMapEstateSelection(item.id);
   if (typeof showSelected === 'function') showSelected(item);
   
   const searchResults = document.getElementById("searchResults");
   if (searchResults) searchResults.className = "search-results";
-  
-  const sec = document.getElementById("selectedSection");
-  if (sec) {
-    const existing = sec.querySelector(".search-back");
-    if (!existing) {
-      const back = document.createElement("div");
-      back.className = "search-back";
-      back.textContent = "← Назад к результатам поиска";
-      back.onclick = function() {
-        sec.style.display = "none";
-        const results = document.getElementById("searchResults");
-        if (results) results.className = "search-results show";
-      };
-      sec.insertBefore(back, sec.firstChild);
-    }
-  }
 }
-// Поиск по ФИО: запрос разбивается на слова, каждое слово должно
-// встретиться в имени/фамилии/отчестве. Работает по отдельным частям
-// и не зависит от порядка слов: "Иван Петров" найдёт "Петров Иван".
+function normalizeMapSearch(value) {
+  return String(value ?? "").toLowerCase().replace(/ё/g, "е")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
 function matchesSearch(item, query) {
   if (!query) return true;
-  const normalize = value => String(value ?? '').toLowerCase().replace(/ё/g, 'е');
-  const full = normalize([item.surname, item.name, item.patronymic, item.settlement,
-    formatNum(item.num), item.street, item.buildingType, item.soslovie, item.rank].filter(Boolean).join(' '));
-  const tokens = normalize(query).split(/\s+/).filter(Boolean);
-  for (const token of tokens) if (!full.includes(token)) return false;
-  return true;
+  const tokens = normalizeMapSearch(query).split(" ");
+  const number = formatNum(item.num);
+  if (tokens.some(t => t === "ул" || t === "улица")) {
+    const street = normalizeMapSearch(item.street);
+    return !!street && tokens.every(t => t === "ул" || t === "улица" ||
+      street.includes(t) || number === t);
+  }
+  const full = normalizeMapSearch([item.surname, item.name, item.patronymic, item.settlement,
+    number, item.street, item.buildingType, item.soslovie, item.rank, item.registrationPlace,
+    item.servicePlace, item.position, item.sex, item.serviceType, item.familyStatus, item.area_sazh,
+    item.source, item.notes, item.lat, item.lng, item.scanUrl, item.id,
+    ...Object.values(item.extra || {}), ...Object.values(item.sourceData || {})].join(" "));
+  return tokens.every(t => full.includes(t));
 }

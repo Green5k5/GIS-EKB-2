@@ -225,7 +225,7 @@ function servePublic(string $route, string $method): never
     }
     if ($route === '/') $file = GIS_ROOT . '/index.html';
     elseif ($route === '/admin' || $route === '/admin/') $file = GIS_ROOT . '/server/admin/index.html';
-    elseif (preg_match('~\A/admin/(?:admin\.(?:js|css)|import-policy\.js|site-editor\.(?:js|css)|editor-(?:dom|table|glossary|filters)\.js)\z~', $route)) {
+    elseif (preg_match('~\A/admin/(?:admin\.(?:js|css)|import-policy\.js|site-editor\.(?:js|css)|editor-(?:dom|table|glossary|filters|excel)\.js)\z~', $route)) {
         $file = GIS_ROOT . '/server' . $route;
     } elseif (preg_match('~\A/(?:js|css|assets|vendor/leaflet)/(?:[\w-]+/)*[\w-][\w.-]*\z~', $route)) {
         $file = GIS_ROOT . $route;

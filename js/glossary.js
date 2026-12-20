@@ -209,6 +209,7 @@ function initGlossary() {
   if (searchInput) {
     searchInput.addEventListener("input", function (e) {
       const q = e.target.value.toLowerCase();
+      softenResults(document.getElementById("glossaryList"));
       document.querySelectorAll(".gl-entry").forEach(el => {
         el.style.display = (el.textContent + " " + (el.dataset.aliases || "")).toLowerCase().indexOf(q) !== -1 ? "flex" : "none";
       });
@@ -256,7 +257,7 @@ function initGlossary() {
       btn.textContent = letter;
       btn.onclick = () => {
         document.querySelectorAll(".gl-letter").forEach(el => {
-          if (el.textContent.trim() === letter) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (el.textContent.trim() === letter) el.scrollIntoView({ behavior: motionAllowed() ? "smooth" : "instant", block: "start" });
         });
       };
       alphaNav.appendChild(btn);
@@ -334,6 +335,7 @@ function addGlossaryResetButton() {
 
 // Фильтрация по категории
 function filterByCat(btn) {
+  softenResults(document.getElementById("glossaryList"));
   const cat = btn.dataset.cat;
   const wasActive = btn.classList.contains("active");
   document.querySelectorAll(".gl-cat-btn").forEach(b => b.classList.remove("active"));

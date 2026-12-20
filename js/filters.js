@@ -4,6 +4,8 @@ let state = {};
 const RU_COLLATOR = new Intl.Collator("ru", { sensitivity: "base", numeric: true });
 let searchQuery = "";
 let expanded = {};
+const searchableFilters = new Set(["buildingType", "registrationPlace", "servicePlace"]);
+const filterQueries = new Map();
 let databaseMapFilter = null;
 function matchesDatabaseMapFilter(item) {
   return !databaseMapFilter || databaseMapFilter.ids.has(Number(item.id));
@@ -21,7 +23,9 @@ function applyDatabaseMapFilter(ids, description, question, options = {}) {
   const selected = new Set(ids.map(Number).filter(id => known.has(id)));
   if (!selected.size) return false;
   // Open the exact answer set; previous sidebar filters must not hide its records.
+  clearSharedTableConditions();
   FILTERS.forEach(f => state[f.key].clear());
+  filterQueries.clear();
   searchQuery = "";
   areaRange = { min: AREA_MIN, max: AREA_MAX };
   const searchInput = document.getElementById("searchInput");
@@ -106,32 +110,44 @@ function initFiltersState() {
 }
 
 // Получение отфильтрованных данных
-function getFiltered() {
-  return allData.filter(item => {
-    if (!matchesDatabaseMapFilter(item)) return false;
-    if (searchQuery && !matchesSearch(item, searchQuery)) return false;
-    if (!matchesArea(item)) return false;
-    for (let i = 0; i < FILTERS.length; i++) {
-      const f = FILTERS[i];
-      if (state[f.key].size > 0 && !state[f.key].has(item[f.key])) return false;
-    }
-    return true;
-  });
+function mapBaseRows() {
+  return allData.filter(item => matchesDatabaseMapFilter(item) && matchesArea(item) &&
+    (!tableState.onlyMarked || mapGroupSelection.has(Number(item.id))) &&
+    (!searchQuery || matchesSearch(item, searchQuery)));
+}
+
+function mapSearchCandidates() {
+  return EstateTable.select(mapBaseRows(), { ...tableState, query: '', city: '' });
+}
+
+function matchesSidebar(item) {
+  return FILTERS.every(f => !state[f.key].size || state[f.key].has(item[f.key]));
+}
+
+function getFiltered(candidates = mapSearchCandidates()) {
+  return candidates.filter(matchesSidebar);
 }
 
 // Получение кросс-статистики
-function getCrossCounts(dimKey) {
+function getCrossCounts(candidates) {
+  const keys = [...new Set(FILTERS.map(f => f.key))];
+  const active = keys.filter(key => state[key].size);
   const counts = Object.create(null);
-  allData.forEach(item => {
-    if (!matchesDatabaseMapFilter(item)) return;
-    if (searchQuery && !matchesSearch(item, searchQuery)) return;
-    if (!matchesArea(item)) return;
-    for (let i = 0; i < FILTERS.length; i++) {
-      const f = FILTERS[i];
-      if (f.key !== dimKey && state[f.key].size > 0 && !state[f.key].has(item[f.key])) return;
+  for (const key of keys) counts[key] = Object.create(null);
+  // A row missing one filter contributes only to that filter's alternatives.
+  rows: for (const item of candidates) {
+    let missed = null;
+    for (const key of active) {
+      if (state[key].has(item[key])) continue;
+      if (missed !== null) continue rows;
+      missed = key;
     }
-    counts[item[dimKey]] = (counts[item[dimKey]] || 0) + 1;
-  });
+    for (const key of keys) {
+      if (missed !== null && missed !== key) continue;
+      const column = counts[key], value = item[key];
+      column[value] = (column[value] || 0) + 1;
+    }
+  }
   return counts;
 }
 
@@ -154,6 +170,7 @@ function toggle(key, value) {
 
 // Сброс всех фильтров
 function resetAllFilters() {
+  clearSharedTableConditions();
   databaseMapFilter = null;
   window.historicVectorLayer?.setSelectedStreet(null);
   if (typeof closeSelected === "function") closeSelected();
@@ -162,21 +179,90 @@ function resetAllFilters() {
   });
   searchQuery = "";
   expanded = {};
+  filterQueries.clear();
   areaRange = { min: AREA_MIN, max: AREA_MAX };
   const searchInput = document.getElementById("searchInput");
   if (searchInput) searchInput.value = "";
+  document.getElementById("searchClear")?.classList.remove("show");
   if (typeof update === 'function') update();
 }
 
+function attachFilterSearch(section, cfg, limit) {
+  const title = section.querySelector(".filter-title");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "filter-find";
+  button.setAttribute("aria-label", "Поиск по фильтру «" + cfg.title + "»");
+  button.innerHTML = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M12.5 12.5 18 18"/></svg>';
+  const label = document.createElement("span");
+  label.className = "filter-name";
+  label.append(title.firstChild);
+  title.prepend(label);
+  title.classList.add("searchable-title");
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "filter-query";
+  input.id = "find-" + cfg.key;
+  input.placeholder = "Найти…";
+  input.setAttribute("aria-label", cfg.title);
+  button.setAttribute("aria-controls", input.id);
+  input.value = filterQueries.get(cfg.key) || "";
+  title.append(input, button);
+  const empty = document.createElement("div");
+  empty.className = "filter-empty";
+  empty.setAttribute("role", "status");
+  empty.textContent = "Ничего не найдено";
+  section.append(empty);
+  const options = section.querySelectorAll(".filter-option");
+  const more = section.querySelector(".filter-expand");
+  function refresh() {
+    const previousHeight = section.offsetHeight;
+    input.hidden = !filterQueries.has(cfg.key);
+    button.setAttribute("aria-expanded", String(!input.hidden));
+    const query = normalizeMapSearch(input.value);
+    const tokens = query.split(" ");
+    let visible = 0;
+    options.forEach((option, i) => {
+      const label = normalizeMapSearch(option.dataset.val);
+      option.hidden = query ? !tokens.every(t => label.includes(t)) : !!more && i >= limit;
+      if (!option.hidden) visible++;
+    });
+    empty.hidden = visible > 0;
+    if (more) more.hidden = !!query;
+    if (previousHeight) animateListHeight(section, previousHeight);
+  }
+  button.onclick = () => {
+    if (input.hidden) filterQueries.set(cfg.key, "");
+    else {
+      filterQueries.delete(cfg.key);
+      input.value = "";
+    }
+    refresh();
+    (input.hidden ? button : input).focus();
+  };
+  input.oninput = () => {
+    filterQueries.set(cfg.key, input.value);
+    refresh();
+  };
+  input.onkeydown = e => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      button.click();
+    }
+  };
+  refresh();
+}
+
 // Рендер фильтров
-function renderFilters() {
+function renderFilters(candidates = mapSearchCandidates()) {
   const container = document.getElementById("filtersContainer");
   if (!container) return;
   container.innerHTML = "";
 
+  const counts = getCrossCounts(candidates);
   FILTERS.forEach(cfg => {
     const title = cfg.title;
-    const cross = getCrossCounts(cfg.key);
+    const cross = counts[cfg.key];
     const vals = [];
     const seen = new Set();
     const hiddenValues = cfg.hiddenValues ? new Set(cfg.hiddenValues) : HIDDEN_FILTER_VALUES[cfg.key];
@@ -197,10 +283,12 @@ function renderFilters() {
     const activeN = state[cfg.key].size;
     const limit = cfg.limit || Infinity;
     const isExp = expanded[cfg.key];
-    const show = isExp ? vals : vals.slice(0, limit);
+    const searchable = searchableFilters.has(cfg.key);
+    const show = isExp || searchable ? vals : vals.slice(0, limit);
 
     const div = document.createElement("div");
     div.className = "filter-section";
+    div.dataset.filterKey = cfg.key;
     let h = `<div class="filter-title">${esc(title)}${activeN ? `<span class="filter-count">${activeN}</span>` : ""}</div>`;
     if (cfg.inline) h += '<div class="filter-row">';
 
@@ -226,6 +314,7 @@ function renderFilters() {
       h += `<button type="button" class="filter-expand" data-key="${esc(cfg.key)}">Ещё ${vals.length - limit} ▾</button>`;
     }
     div.innerHTML = h;
+    if (searchable) attachFilterSearch(div, cfg, limit);
     container.appendChild(div);
     if (cfg.key === "sex" && publicSite?.areaFilter !== false) renderAreaFilter(container);
   });
@@ -241,8 +330,11 @@ function renderFilters() {
     }
     const exp = e.target.closest(".filter-expand");
     if (exp) {
+      const height = exp.closest(".filter-section").offsetHeight;
       expanded[exp.dataset.key] = true;
-      if (typeof update === 'function') update();
+      renderFilters();
+      const section = container.querySelector(`[data-filter-key="${CSS.escape(exp.dataset.key)}"]`);
+      if (section) animateListHeight(section, height);
     }
   };
 }
@@ -287,8 +379,7 @@ function renderAreaFilter(container) {
   });
 }
 
-// Рендер активных тегов
-function renderActiveTags() {
+function sidebarTags() {
   const tags = [];
   FILTERS.forEach(f => {
     state[f.key].forEach(v => {
@@ -299,6 +390,14 @@ function renderActiveTags() {
   if (areaRangeActive()) tags.push({ key: "area", val: `${areaRange.min}–${areaRange.max} саж²` });
   if (databaseMapFilter) tags.push({ key: "database", val: databaseMapFilter.kind === 'street' ? databaseMapFilter.description : "Поиск в базе" });
 
+  return tags;
+}
+
+function renderActiveTags() {
+  const tags = sidebarTags();
+  for (const [key] of tableState.filters) {
+    tags.push({ key: "attribute", attr: key, val: EstateTable.columns.find(c => c.key === key).label });
+  }
   const activeBar = document.getElementById("activeBar");
   if (activeBar) {
     activeBar.className = "active-bar" + (tags.length ? " show" : "");
@@ -315,19 +414,25 @@ function renderActiveTags() {
     const label = t.key === "search" ? `«${t.val}»` : t.key === "area" ? t.val : (formatNum(t.val) || t.val);
     button.textContent = label + " ×";
     button.setAttribute("aria-label", `Убрать фильтр ${label}`);
-    button.onclick = () => {
-      if (t.key === "database") {
-        clearDatabaseMapFilter();
-      } else if (t.key === "search") {
-        clearSearch();
-      } else if (t.key === "area") {
-        areaRange = { min: AREA_MIN, max: AREA_MAX };
-        update();
-        zoomToSelection();
-      } else {
-        toggle(t.key, t.val);
-      }
-    };
+    button.onclick = () => removeSidebarTag(t);
     container.appendChild(button);
   });
+}
+
+function removeSidebarTag(t) {
+  if (t.key === "attribute") {
+    tableState.filters.delete(t.attr);
+    update();
+    zoomToSelection();
+  } else if (t.key === "database") {
+    clearDatabaseMapFilter();
+  } else if (t.key === "search") {
+    clearSearch();
+  } else if (t.key === "area") {
+    areaRange = { min: AREA_MIN, max: AREA_MAX };
+    update();
+    zoomToSelection();
+  } else {
+    toggle(t.key, t.val);
+  }
 }

@@ -25,6 +25,40 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
   // У стены — маленький, чтобы бастионы сохранили форму.
   var SMOOTH_M = { street: 45, river: 70, riverbed: 70, fortress: 12 };
 
+  // Переименование подписей улиц на плане. Ключ — название «ниточки» на плане,
+  // label — как подписано на карте, registry — значение поля «Улица» в реестре
+  // усадеб (по клику выбираются усадьбы именно этой улицы).
+  var STREET_RENAMES = {
+    "Романова": { label: "Береговая / Романова улица", registry: "Береговая улица" },
+    "Соколова": { label: "Швецова / Соколова улица", registry: "Швецова улица" },
+    "Завальна": { label: "Новая за валом / Завальна улица", registry: "Новая за валом" },
+    "Турчаниновска": {
+      label: "По течению реки Исети по правую сторону / Турчаниновска улица",
+      registry: "По течению реки Исети по правую сторону"
+    },
+    "Лягушья": { label: "Лягуший порядок / Лягушья улица", registry: "Лягуший порядок улица" }
+  };
+  window.planStreetLabel = function (registry) {
+    return Object.values(STREET_RENAMES).find(entry => entry.registry === registry)?.label;
+  };
+  for (const name of ["Швецова", "Швецова улица", "ул. Швецова", "Швецова / Соколова улица"]) {
+    STREET_RENAMES[name] = STREET_RENAMES["Соколова"];
+  }
+
+  // Улицы, от подписей которых «отвязано» окошко выбора усадеб (клик только
+  // показывает название). Опознаются по названию и первой точке линии,
+  // потому что на плане несколько улиц называются «Береговая».
+  var UNBOUND_STREETS = [
+    { name: "Береговая", lat: 56.8343724, lng: 60.6070095 }
+  ];
+  function isUnboundStreet(f) {
+    var p = f.lines && f.lines[0] && f.lines[0][0];
+    if (!p) return false;
+    return UNBOUND_STREETS.some(function (u) {
+      return u.name === f.name && Math.abs(p[0] - u.lat) < 1e-4 && Math.abs(p[1] - u.lng) < 1e-4;
+    });
+  }
+
   var STYLE = {
     spec: {
       street: { widthM: 7.5, minPx: [[10, 0.6], [13, 1], [14, 1.5], [15, 3.2], [16, 5.2], [17, 7]], maxPx: 26 },
@@ -77,6 +111,59 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
     return { north: north, south: south };
   }
 
+  const originalStreets = new Map(vectorLayersData.streets.map(f => [f.name, JSON.stringify(f.lines)]));
+
+  function correctPlanStreets(features) {
+    const streets = new Map(features.filter(f => f.kind === "street").map(f => [f.streetName, f]));
+    function original(name) {
+      const street = streets.get(name);
+      return street && JSON.stringify(street.lines) === originalStreets.get(name) ? street : null;
+    }
+    function add(name, line) {
+      if (!streets.has(name)) features.push({ kind: "street", streetName: name, label: name, lines: [line] });
+    }
+
+    for (const [name, lat] of [["Мокрая", 56.8388541], ["Вознесенская", 56.8390122]]) {
+      const street = original(name);
+      if (!street) continue;
+      const { north, south } = splitAtLat(street.lines[0], lat);
+      street.lines = [north];
+      add("Лосевская / " + name + " улица", south);
+    }
+
+    const cathedral = original("Соборна");
+    if (cathedral) cathedral.lines = [splitAtLat(cathedral.lines[0], 56.8388136).south];
+    const wolf = original("Волчья");
+    if (wolf) {
+      wolf.lines = [splitAtLat(wolf.lines[0], 56.8368834).south];
+      wolf.streetName = wolf.label = "Волчий порядок / Волчья улица";
+    }
+
+    const nazemskaya = original("Наземская");
+    const nazemka = original("Верхняя Наземка");
+    if (nazemskaya && nazemka) {
+      nazemka.lines = [[
+        ...nazemskaya.lines[0], [56.8399872, 60.6135263], [56.8393859, 60.6137653], ...nazemka.lines[0]
+      ]];
+      nazemka.label = nazemka.streetName;
+      features.splice(features.indexOf(nazemskaya), 1);
+    }
+
+    if (original("Мала Богоявленска")) add("Магистратская улица", [
+      [56.8372793, 60.5959807], [56.8370793, 60.5960722], [56.8366680, 60.5963668],
+      [56.8361011, 60.5966208], [56.8359955, 60.5968646], [56.8358288, 60.5973624],
+      [56.8357010, 60.5976266]
+    ]);
+    if (original("Уктуска")) add("Улица у Сенного рынка", [
+      [56.8339580, 60.5977505], [56.8339580, 60.5982258], [56.8340020, 60.5986427],
+      [56.8340300, 60.5991253], [56.8341220, 60.5997031], [56.8341300, 60.5998786]
+    ]);
+    if (original("Семенова")) add("Рогалева улица", [
+      [56.8370657, 60.6073457], [56.8370778, 60.6077672],
+      [56.8371223, 60.6083884], [56.8371264, 60.6086768]
+    ]);
+  }
+
   window.createHistoricalLayer = function (source, onFeatureClick) {
     var vectorLayersData = source;
     var features = [];
@@ -84,6 +171,15 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
       var label = f.name ? "р. " + f.name : "";
       var dam = POND_DAM_LAT[f.name];
       var open = f.lines, bed = [];
+      // Stop at the pond shoreline on basemap tile 15/21900/10064.
+      // Only extend the original mouth, preserving any later manual edits.
+      if (f.name === "Мельковка") {
+        open = open.map(line => {
+          const end = line.at(-1);
+          if (!end || Math.abs(end[0] - 56.8446009) > 1e-6 || Math.abs(end[1] - 60.6039874) > 1e-6) return line;
+          return [...line, [56.8444183, 60.6036439]];
+        });
+      }
       if (dam) {
         open = [];
         f.lines.forEach(function (line) {
@@ -93,14 +189,22 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
         });
       }
       if (bed.length) features.push({ kind: "riverbed", name: f.name, lines: bed, label: label + " (русло под прудом)" });
-      if (open.length) features.push({ kind: "river", name: f.name, joinTo: f.name === "Исеть" ? null : "Исеть", lines: open, label: label });
+      if (open.length) features.push({ kind: "river", name: f.name, joinTo: f.name === "Исеть" || f.name === "Мельковка" ? null : "Исеть", lines: open, label: label });
     });
     vectorLayersData.streets.forEach(function (f) {
-      features.push({ kind: "street", streetName: f.name, lines: f.lines, label: f.name ? "ул. " + f.name : "" });
+      var rename = STREET_RENAMES[f.name];
+      features.push({
+        kind: "street", streetName: f.name, lines: f.lines,
+        label: rename ? rename.label : (f.name ? "ул. " + f.name : ""),
+        registryStreet: rename ? rename.registry : null,
+        selectable: !isUnboundStreet(f)
+      });
     });
     vectorLayersData.fortress.forEach(function (f) {
       features.push({ kind: "fortress", lines: f.lines, label: "Екатеринбургская крепость" });
     });
+
+    correctPlanStreets(features);
 
     // Выше исторических планов (100), ниже усадеб (300)
     var layer = new Kartograf.HistoricLayer(features, {

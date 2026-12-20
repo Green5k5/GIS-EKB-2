@@ -1,8 +1,8 @@
 import {
   button, el, emptyState, entryChanged, field, fieldChanged, formatNumber, glyph,
   searchBox, selectInput, switchInput, textInput,
-} from "./editor-dom.js?v=virtual-rows";
-import { columnLabel } from "./editor-table.js?v=virtual-rows";
+} from "./editor-dom.js?v=theme-3";
+import { columnLabel } from "./editor-table.js?v=theme-3";
 
 const collator = new Intl.Collator("ru", { sensitivity: "base", numeric: true });
 

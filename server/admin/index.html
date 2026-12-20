@@ -4,10 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Мастерская карты — ГИС Екатеринбург</title>
-    <link rel="stylesheet" href="/admin/admin.css?v=responsive-workspace" />
+    <script>
+      try {
+        const theme = localStorage.getItem('ekb.admin.theme') || localStorage.getItem('theme');
+        if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+    <link rel="stylesheet" href="/admin/admin.css?v=excel-1" />
   </head>
   <body>
     <section id="login" class="login-screen">
+      <button type="button" class="admin-theme" aria-label="Тёмная тема"></button>
       <div class="login-art">
         <img class="brand-mark" src="/assets/admin-logo.svg" alt="ГИС ЕКБ" width="75" height="75" />
         <div>
@@ -87,6 +94,7 @@
             <strong id="crumb">Карта и усадьбы</strong>
           </div>
           <div class="top-actions">
+            <button type="button" class="admin-theme" aria-label="Тёмная тема"></button>
             <span id="publishState" class="save-state">● Данные сохранены</span>
             <a href="/" target="_blank" rel="noopener" class="secondary compact site-link">Открыть сайт ↗</a>
             <button class="primary compact" id="publishButton">
@@ -208,7 +216,43 @@
                 контролем.
               </p>
             </div>
+            <button type="button" class="primary" id="excelOpen">Обновить из Excel</button>
           </div>
+          <dialog id="excelReview" aria-labelledby="excelTitle">
+            <div class="excel-bar">
+              <h2 id="excelTitle">Сверка с рабочей базой</h2>
+              <button id="excelClose">Закрыть</button>
+            </div>
+            <div class="excel-bar">
+              <input type="file" id="excelFile" aria-label="Файл Excel" accept=".xlsx,.xls" />
+              <select id="excelSheet" aria-label="Лист" hidden></select>
+              <select id="excelTown" aria-label="Поселение для листа" hidden></select>
+              <button id="excelCompare" hidden>Сравнить заново</button>
+            </div>
+            <p id="excelStatus" role="status"></p>
+            <div id="excelResults" hidden>
+              <div class="excel-bar">
+                <select id="excelFilter" aria-label="Результат сверки">
+                  <option value="changes">Все изменения</option>
+                  <option value="manual">С ручными правками</option>
+                  <option value="issues">Требуют проверки</option>
+                  <option value="same">Без изменений</option>
+                </select>
+                <select id="excelField" aria-label="Поле"></select>
+                <input type="search" id="excelQuery" placeholder="Номер, владелец, значение" aria-label="Поиск по результатам" />
+                <button id="excelAll">Выбрать найденные</button>
+                <button id="excelNone">Снять выбор</button>
+              </div>
+              <div class="excel-scroll"><table>
+                <thead><tr><th>Внести</th><th>Строка</th><th>Усадьба</th><th>Поле или причина</th><th>В базе</th><th>В Excel</th></tr></thead>
+                <tbody id="excelRows"></tbody>
+              </table></div>
+              <div class="excel-bar">
+                <button id="excelPrev">Назад</button><span id="excelPage"></span><button id="excelNext">Далее</button>
+                <button class="primary" id="excelApply">Принять выбранные</button>
+              </div>
+            </div>
+          </dialog>
           <div class="steps">
             <div id="step1" class="current"><b>1</b> Выберите файлы</div>
             <span>——</span>
@@ -457,9 +501,9 @@
     <script src="/js/kartograf/map.js"></script>
     <script src="/js/kartograf/basemap.js?v=first-worker"></script>
     <script src="/js/kartograf/layers.js?v=20261108-confluences"></script>
-    <script src="/js/layers.js?v=20261108-confluences"></script>
+    <script src="/js/layers.js?v=20261214-streets"></script>
     <script src="/js/table-model.js?v=4"></script>
     <script src="/js/glossary-icons.js?v=1"></script>
-    <script type="module" src="/admin/admin.js?v=confirm-enter"></script>
+    <script type="module" src="/admin/admin.js?v=excel-1"></script>
   </body>
 </html>
