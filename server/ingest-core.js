@@ -27,7 +27,7 @@ export const settlementInfo = (name) =>
         ? { id: "ekb", name: "Екатеринбург", color: "#C49A5C" }
         : null;
 
-function fieldName(header) {
+export function fieldName(header) {
   const h = key(header);
   const exact = {
     num: "num",
@@ -116,7 +116,7 @@ export function readWorkbook(buffer, fallback) {
       headers.forEach((h, j) => {
         const v = row[j];
         if (v == null || v === "") return;
-        const label = clean(h) || `Столбец ${j + 1}`;
+        const label = clean(h) || `Атрибут ${j + 1}`;
         out.sourceData[label] = v;
         const k = fieldName(h);
         if (k) out[k] = k === "area_sazh" ? number(v) : clean(v);
@@ -174,7 +174,7 @@ export function readWorkbook(buffer, fallback) {
     }
   }
   if (!records.length)
-    throw new Error("В таблице не найден столбец «№ усадьбы» с данными.");
+    throw new Error("В таблице не найден атрибут «№ усадьбы» с данными.");
   return { records, settlements: [...settlements.values()], warnings };
 }
 

@@ -1,5 +1,6 @@
-// The table and map have independent filters; AI results define the table's base selection.
+// The map and data view share filters, ordering and checked estates.
 const tableState = {
+  onlyMarked: false,
   scope: null, scopeLabel: '', scopeQuestion: '', focus: new Set(),
   filters: new Map(), query: '', city: '', sort: null, page: 0, pageSize: 100,
   visible: new Set(EstateTable.columns.filter(c => c.visible).map(c => c.key)),
@@ -21,13 +22,43 @@ function tableCell(record, column) {
   }
   return tableEscape(v || '—');
 }
+function clearSharedTableConditions() {
+  tableState.filters.clear();
+  tableState.query = tableState.city = tableState.scopeLabel = tableState.scopeQuestion = '';
+  tableState.sort = tableState.scope = null;
+  tableState.onlyMarked = false;
+  tableState.focus.clear();
+}
+
+function syncTableInputs() {
+  tableState.query = searchQuery;
+  for (const id of ['searchInput', 'dsFilter']) {
+    const input = document.getElementById(id);
+    if (input !== document.activeElement && input.value !== searchQuery) input.value = searchQuery;
+  }
+  document.getElementById('searchClear').classList.toggle('show', !!searchQuery);
+  const cities = state.settlement || new Set();
+  document.querySelectorAll('[data-table-city]').forEach(button => {
+    const active = button.dataset.tableCity ? cities.has(button.dataset.tableCity) : cities.size === 0;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+}
+
 function filterTable(resetPage = true) {
   if (isTableFilterOpen()) closeTableFilter();
-  if (resetPage) tableState.page = 0;
+  if (!resetPage) return renderEstateTable();
+  if (typeof update === 'function') return update();
+  tableState.page = 0;
   tableRows = EstateTable.select(allData, tableState);
   renderEstateTable();
 }
 function filterTableByCity(city) {
+  if (typeof state !== 'undefined' && state.settlement) {
+    state.settlement.clear();
+    if (city) state.settlement.add(city);
+    return filterTable();
+  }
   tableState.city = city;
   document.querySelectorAll('[data-table-city]').forEach(b => {
     b.classList.toggle('active', b.dataset.tableCity === city);
@@ -36,6 +67,7 @@ function filterTableByCity(city) {
   filterTable();
 }
 function resetTableFilters() {
+  if (typeof searchQuery !== 'undefined') searchQuery = '';
   tableState.filters.clear(); tableState.query = ''; tableState.sort = null;
   document.getElementById('dsFilter').value = '';
   filterTableByCity('');
@@ -56,42 +88,55 @@ function clearTableAIScope() {
   tableState.focus.clear(); resetTableFilters();
 }
 function scrollToEstateTable() {
-  document.getElementById('estateTableSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('estateTableSection').scrollIntoView({ behavior: motionAllowed() ? 'smooth' : 'instant', block: 'start' });
 }
+function attributeFilterButton(c) {
+  if (publicSite?.tableFilters && !publicSite.tableFilters.includes(c.key)) return '';
+  const filtered = EstateTable.active(tableState.filters.get(c.key));
+  return `<button type="button" class="table-filter-button ${filtered ? 'is-filtered' : ''}" data-filter-column="${c.key}" aria-label="Фильтр по атрибуту: ${c.label}" aria-haspopup="dialog" aria-expanded="false" title="Фильтр: ${c.label}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8Z"/></svg></button>`;
+}
+
 function renderEstateTable() {
+  softenResults(document.getElementById('dsTableBody').closest('.ds-table-wrap'));
   const columns = EstateTable.columns.filter(c => tableState.visible.has(c.key));
   const size = tableState.pageSize || Math.max(1, tableRows.length);
   const pages = Math.max(1, Math.ceil(tableRows.length / size));
   tableState.page = Math.min(tableState.page, pages - 1);
   const start = tableState.page * size;
-  document.getElementById('dsTableHead').innerHTML = '<tr>' + columns.map(c => {
-    const sort = tableState.sort?.key === c.key ? tableState.sort.direction : null;
-    const filtered = EstateTable.active(tableState.filters.get(c.key));
-    const showFilter = !publicSite || publicSite.tableFilters.includes(c.key);
-    return `<th scope="col" aria-sort="${sort ? sort === 'asc' ? 'ascending' : 'descending' : 'none'}" data-column="${c.key}"><div class="table-heading"><button type="button" data-sort-column="${c.key}" title="Сортировать: ${c.label}">${c.key === 'num' ? '№' : c.label}<span aria-hidden="true">${sort === 'asc' ? ' ↑' : sort === 'desc' ? ' ↓' : ''}</span></button>${showFilter ? `<button type="button" class="table-filter-button ${filtered ? 'is-filtered' : ''}" data-filter-column="${c.key}" aria-label="Фильтр столбца: ${c.label}" aria-haspopup="dialog" aria-expanded="false" title="Фильтр: ${c.label}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8Z"/></svg></button>` : ''}</div></th>`;
-  }).join('') + '<th scope="col">На карте</th></tr>';
+  document.getElementById('dsTable').style.minWidth = (154 + (columns.length - 1) * 120) + 'px';
+  document.getElementById('dsTableHead').innerHTML = '<tr>' + columns.map(column => mapTableHeader(column)).join('') + '<th scope="col">На карте</th></tr>';
   const visibleRows = tableRows.slice(start, start + size);
   document.getElementById('dsTableBody').innerHTML = visibleRows.length ? visibleRows.map(r =>
-    `<tr data-record-id="${Number(r.id)}" class="${tableState.focus.has(Number(r.id)) ? 'is-table-focus' : ''}">${columns.map(c => `<td class="${c.numeric ? 'table-number' : ''}" data-column="${c.key}">${c.key === 'num' && tableState.focus.has(Number(r.id)) ? '<span class="table-focus-mark" title="Найденный максимум или минимум">★</span> ' : ''}${tableCell(r, c)}</td>`).join('')}<td><button type="button" class="table-text-button" data-table-map-id="${Number(r.id)}" aria-label="Усадьба ${tableEscape(r.num)}: показать на карте">↗</button></td></tr>`
-  ).join('') : `<tr><td colspan="${columns.length + 1}" class="table-empty"><strong>Подходящих усадеб нет</strong><span>Измените условия вопроса или сбросьте фильтры таблицы.</span></td></tr>`;
+    `<tr data-record-id="${Number(r.id)}" class="${tableState.focus.has(Number(r.id)) ? 'is-table-focus' : ''}">${estateCells(r, columns)}<td><button type="button" class="table-text-button" data-table-map-id="${Number(r.id)}" aria-label="Усадьба ${tableEscape(r.num)}: показать на карте">↗</button></td></tr>`
+  ).join('') : `<tr><td colspan="${columns.length + 1}" class="table-empty"><strong>Подходящих усадеб нет</strong><span>Сбросьте фильтры или измените поиск.</span></td></tr>`;
   const stats = EstateTable.statistics(tableRows);
   document.getElementById('tableSelectionStats').innerHTML =
-    `<span><b>${tableFormat(stats.count)}</b> усадеб</span><span>Площадь: <b>${tableFormat(stats.sum)}</b> саж²</span><span>Средняя: <b>${stats.mean === null ? '—' : tableFormat(stats.mean)}</b> саж²</span><small>В расчёте площади: ${tableFormat(stats.included)}; без положительной площади: ${tableFormat(stats.missing)}</small>`;
+    `<span><b>${tableFormat(stats.count)}</b> усадеб</span><span>Средняя площадь: <b>${stats.mean === null ? '—' : tableFormat(stats.mean)}</b> саж²</span>`;
   document.getElementById('dsTableInfo').textContent = tableRows.length
-    ? `Строки ${start + 1}–${Math.min(start + size, tableRows.length)} из ${tableFormat(tableRows.length)} · В реестре ${tableFormat(allData.length)}`
+    ? `Строки ${start + 1}–${Math.min(start + size, tableRows.length)} из ${tableFormat(tableRows.length)}`
     : `Найдено 0 из ${tableFormat(allData.length)}`;
   document.getElementById('tablePageNumber').textContent = `${tableState.page + 1} / ${pages}`;
   for (const name of ['first', 'prev']) document.querySelector(`[data-table-page="${name}"]`).disabled = tableState.page === 0;
   for (const name of ['next', 'last']) document.querySelector(`[data-table-page="${name}"]`).disabled = tableState.page >= pages - 1;
   document.getElementById('tableExport').disabled = !tableRows.length;
   document.getElementById('tableMap').disabled = !tableRows.length;
-  document.getElementById('tableColumnsSummary').textContent = `Столбцы · ${columns.length}`;
+  document.getElementById('tableColumnsSummary').textContent = `Атрибуты · ${columns.length}`;
   const scope = document.getElementById('tableAIScope');
   scope.hidden = tableState.scope === null;
   document.getElementById('tableAIScopeLabel').textContent = tableState.scopeQuestion || tableState.scopeLabel;
   document.getElementById('tableAIScopeDescription').textContent = `${tableState.scopeLabel} · ${tableFormat(tableState.scope?.size || 0)} записей до фильтров таблицы${tableState.focus.size ? ' · ★ отмечен найденный максимум или минимум' : ''}`;
   document.getElementById('tableFilterChips').innerHTML = [...tableState.filters].filter(([, f]) => EstateTable.active(f)).map(([key]) =>
     `<button type="button" data-clear-column="${key}" aria-label="Убрать фильтр: ${EstateTable.columns.find(c => c.key === key).label}">${EstateTable.columns.find(c => c.key === key).label} ×</button>`).join('');
+  const chips = document.getElementById('tableFilterChips');
+  sidebarTags().forEach(tag => {
+    if (tag.key === 'search' || tag.key === 'settlement') return;
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.textContent = tag.val + ' ×';
+    chip.onclick = () => removeSidebarTag(tag);
+    chips.append(chip);
+  });
+  refreshSelectionControls();
 }
 function sortEstateTable(key, direction) {
   tableState.sort = { key, direction: direction || (tableState.sort?.key === key && tableState.sort.direction === 'asc' ? 'desc' : 'asc') };
@@ -144,7 +189,7 @@ function openTableFilter(key, anchor) {
   tableFilterAnchor = anchor;
   const column = EstateTable.columns.find(c => c.key === key);
   const previous = tableState.filters.get(key) || { values: null, min: '', max: '' };
-  const options = column.numeric ? [] : EstateTable.facets(allData, tableState, key);
+  const options = column.numeric ? [] : EstateTable.facets(mapBaseRows().filter(matchesSidebar), { ...tableState, query: '', city: '' }, key);
   tableFilterDraft = { key, numeric: column.numeric, options, visibleValues: [], values: new Set(previous.values ?? options.map(([v]) => v)) };
   document.getElementById('tableFilterTitle').textContent = column.label;
   document.getElementById('tableValueSearch').value = '';
@@ -173,18 +218,18 @@ function applyTableFilter() {
   const filter = { values: numeric || (allSelected && !search) ? null : selected, text: '', min, max };
   if (EstateTable.active(filter)) tableState.filters.set(key, filter); else tableState.filters.delete(key);
   closeTableFilter(); filterTable();
-  document.querySelector(`[data-filter-column="${key}"]`)?.focus();
+  document.querySelector(`.page.active [data-filter-column="${key}"]`)?.focus();
 }
 function showEstateTableOnMap(id = null) {
   if (!tableRows.length) return;
   if (document.body.classList.contains('table-expanded')) expandEstateTable(false);
-  openMapSelection(tableRows.map(r => Number(r.id)), tableState.scopeLabel || 'Выборка из таблицы', tableState.scopeQuestion || tableState.query || 'Фильтры таблицы');
-  if (id === null) return;
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    window.map.invalidateSize(); fitToEstates(16, true);
-    const record = id === null ? null : tableRows.find(r => Number(r.id) === id);
-    if (record && record.lat && record.lng) { window.map.flyTo(estateAnchor(record), 18, { duration: .7 }); openEstate(record); }
-  }));
+  document.querySelector('.nav-item[data-page="map"]').click();
+  setMapTable(true);
+  requestAnimationFrame(() => {
+    window.map.invalidateSize();
+    if (id === null) fitToEstates(16, true);
+    else focusOnItem(id, true);
+  });
 }
 function exportEstateRows(rows) {
   const blob = new Blob([EstateTable.csv(rows)], { type: 'text/csv;charset=utf-8' });
@@ -212,9 +257,14 @@ function initTable() {
   columns.addEventListener('change', event => {
     setTableColumnVisibility(event.target.dataset.tableColumn, event.target.checked);
   });
-  document.getElementById('dsFilter').addEventListener('input', event => { tableState.query = event.target.value; filterTable(); });
+  document.getElementById('dsFilter').addEventListener('input', event => { searchQuery = event.target.value.trim(); filterTable(); });
   document.getElementById('tablePageSize').addEventListener('change', event => { tableState.pageSize = Number(event.target.value); filterTable(); });
   document.getElementById('estateTableSection').addEventListener('click', event => {
+    const row = event.target.closest('tr[data-record-id]');
+    if (row && (event.ctrlKey || event.metaKey) && !event.target.closest('button,input')) {
+      row.querySelector('.estate-check')?.click();
+      return;
+    }
     const b = event.target.closest('button'); if (!b) return;
     if (b.dataset.sortColumn) sortEstateTable(b.dataset.sortColumn);
     else if (b.dataset.filterColumn) openTableFilter(b.dataset.filterColumn, b);
@@ -227,7 +277,7 @@ function initTable() {
     } else if (b.dataset.scanId) openEstateScan(Number(b.dataset.scanId));
     else if (b.dataset.tableMapId) showEstateTableOnMap(Number(b.dataset.tableMapId));
   });
-  document.getElementById('tableResetFilters').onclick = resetTableFilters;
+  document.getElementById('tableResetFilters').onclick = resetAllFilters;
   document.getElementById('tableClearAI').onclick = clearTableAIScope;
   document.getElementById('tableExport').onclick = () => exportEstateRows(tableRows);
   document.getElementById('tableMap').onclick = () => showEstateTableOnMap();
@@ -249,7 +299,7 @@ function initTable() {
   document.getElementById('tableFilterClear').onclick = () => {
     const key = tableFilterDraft.key;
     tableState.filters.delete(key); closeTableFilter(); filterTable();
-    document.querySelector(`[data-filter-column="${key}"]`)?.focus();
+    document.querySelector(`.page.active [data-filter-column="${key}"]`)?.focus();
   };
   document.getElementById('tableValueSearch').oninput = renderTableFilterValues;
   document.getElementById('tableFilterValues').onchange = event => {
@@ -278,7 +328,8 @@ function initTable() {
   });
   window.addEventListener('resize', positionTableFilter);
   document.addEventListener('scroll', positionTableFilter, true);
-  filterTable();
+  bindSelectionControls('dataOnly', 'dataClearSelection');
+  document.getElementById('dsTableBody').addEventListener('change', toggleEstateCheck);
 }
 
 // Both views use the same column set; map columns never add row filters.
@@ -288,6 +339,6 @@ function setTableColumnVisibility(key, visible) {
   document.querySelectorAll('#tableColumnChoices [data-table-column]').forEach(input => {
     input.checked = tableState.visible.has(input.dataset.tableColumn);
   });
-  renderEstateTable();
+  if (document.getElementById('page-data').classList.contains('active')) renderEstateTable();
   if (mapTableOpen) renderMapTable(getFiltered());
 }

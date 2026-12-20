@@ -1,3 +1,4 @@
+import { sheets, compare } from "../../server/excel-review.js";
 import { Buffer } from "buffer";
 import { fromUrl } from "geotiff";
 import { analyzeBundle } from "../../server/ingest-core.js";
@@ -69,7 +70,22 @@ async function renderImage(response) {
   }
 }
 
-self.onmessage = async ({ data: { batch, analysisToken, csrf } }) => {
+let workbook;
+self.onmessage = async ({ data: { batch, analysisToken, csrf, excel } }) => {
+  if (excel) {
+    try {
+      if (excel.file) {
+        workbook = sheets(await excel.file.arrayBuffer());
+        if (!workbook.length) throw Error("Нет листов со столбцом «№ усадьбы».");
+        self.postMessage({ sheets: workbook.map(({ name, columns }) => ({
+          name, hasTown: columns.some(c => c.field === "settlement")
+        })) });
+      } else {
+        self.postMessage({ result: compare(workbook[excel.index], excel.snapshot, excel.fallback) });
+      }
+    } catch (error) { self.postMessage({ error: error.message }); }
+    return;
+  }
   const endpoint = "/api/admin/workspace/batches/" + batch.id;
   const source = (file) => new URL(endpoint + "/source/" + file.id, self.location.origin).href;
   const checked = async (url, options) => {

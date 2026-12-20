@@ -198,9 +198,16 @@ const server=http.createServer(async (req,res)=>{
       return;
     }
     if (req.method === 'GET' || req.method === 'HEAD') {
+      if (url.pathname === '/admin/import-worker.js') {
+        const file = path.join(root, 'server/admin/import-worker.js.gz');
+        res.writeHead(200, {'Content-Type':'application/javascript', 'Content-Encoding':'gzip'});
+        if (req.method === 'HEAD') res.end();
+        else fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+        return;
+      }
       if (url.pathname === '/admin' || url.pathname === '/admin/') {
         if (serveFile(req, res, 'server/admin/index.html')) return;
-      } else if (/^\/admin\/(?:admin\.(?:js|css)|import-policy\.js|site-editor\.(?:js|css)|editor-(?:dom|table|glossary|filters)\.js)$/.test(url.pathname)) {
+      } else if (/^\/admin\/(?:admin\.(?:js|css)|import-policy\.js|site-editor\.(?:js|css)|editor-(?:dom|table|glossary|filters|excel)\.js)$/.test(url.pathname)) {
         if (serveFile(req, res, `server${url.pathname}`)) return;
       } else {
         const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);

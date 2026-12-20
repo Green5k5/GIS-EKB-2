@@ -215,6 +215,8 @@ function polygonFor(item) {
   return null;
 }
 
+// Published geometry is immutable for the lifetime of a bootstrap snapshot.
+const estateRings = new WeakMap();
 function renderMap(filtered) {
   if (!estateLayer) return;
   const mobile = isMobileViewport();
@@ -225,9 +227,14 @@ function renderMap(filtered) {
     const poly = polygonFor(item);
     if (!poly && (!item.lat || !item.lng)) return;
     if (poly) {
+      const geometry = publicPlotsById.get(Number(item.plotId)).geometry;
+      let rings = estateRings.get(geometry);
+      if (!rings) {
+        rings = poly.rings.map(r => r.map(c => [c[1], c[0]]));
+        estateRings.set(geometry, rings);
+      }
       features.push({
-        id: item.id,
-        rings: poly.rings.map(r => r.map(c => [c[1], c[0]])),
+        id: item.id, rings, cacheGeometry: true,
         color, fillOpacity: 0.35, weight: 1.5, opacity: 0.8,
         data: item
       });
@@ -246,6 +253,10 @@ function renderMap(filtered) {
   });
   estateLayer.setFeatures(features);
   if (mapGroupSelection.size) {
+    if (tableState.onlyMarked) {
+      syncMapGroupSelection();
+      return;
+    }
     const previousSize = mapGroupSelection.size;
     for (const id of mapGroupSelection)
       if (!estateLayer.byId.has(id)) mapGroupSelection.delete(id);
@@ -258,6 +269,21 @@ function renderMap(filtered) {
   }
 }
 
+// Same three archival plans as the map's «Источники» panel.
+const estatePlans = {
+  ekb: "1810 г. · ГАСО. Ф. 59. Оп. 7. Д. 1122.",
+  uktus: "1810 г. · ГАСО. Ф. 59. Оп. 7. Д. 1133.",
+  ni: "1809 г. · ГАСО. Ф. 25. Оп. 2. Д. 7603."
+};
+function estatePlanRows(item) {
+  const key = ({ "Екатеринбург": "ekb", "Уктус": "uktus", "Нижне-Исетск": "ni" })[item.settlement] || item.settlementId;
+  return [
+    ["Улица", item.street || "Не указана"],
+    ["На плане", key === "ekb" ? window.planStreetLabel?.(item.street) : null],
+    ["Исторический план", item.planVersion || estatePlans[key]]
+  ];
+}
+
 function estatePopupHtml(item) {
   const displayNum = formatNum(item.num);
   const fullName = [item.surname, item.name, item.patronymic].filter(Boolean).join(" ");
@@ -265,6 +291,7 @@ function estatePopupHtml(item) {
   [
     ["Владелец", fullName],
     ["Поселение", item.settlement],
+    ...estatePlanRows(item),
     ["Тип", item.buildingType],
     ["Сословие", item.soslovie],
     ["Семейное положение", item.familyStatus],
@@ -308,7 +335,7 @@ function flyToSettlement(settlement) {
   if (!map || !bounds) return;
   map.flyToBounds(bounds, {
     duration: 1.2,
-    paddingTopLeft: [24, 24],
+    paddingTopLeft: [24 + mapTableInset(), 24],
     paddingBottomRight: [24, isMobileViewport() ? 90 : 24]
   });
 }

@@ -1,13 +1,13 @@
-import { button, el, entryChanged, fieldChanged, formatNumber, glyph, loadEditorStyles, splitLines, switchInput } from "./editor-dom.js?v=responsive-workspace";
-import { changedEstateColumns, createEstateEditor, isExtraColumn, jsonRecordFields, mergeExtraColumnEdits, numericRecordFields, recordFieldLabel, recordFieldText, withExtraColumns } from "./editor-table.js?v=virtual-rows";
-import { createGlossaryEditor } from "./editor-glossary.js?v=virtual-rows";
-import { createMapFilterEditor, movedFilters } from "./editor-filters.js?v=virtual-rows";
+import { button, el, entryChanged, fieldChanged, formatNumber, glyph, loadEditorStyles, splitLines, switchInput } from "./editor-dom.js?v=theme-3";
+import { changedEstateColumns, createEstateEditor, isExtraColumn, jsonRecordFields, mergeExtraColumnEdits, numericRecordFields, recordFieldLabel, recordFieldText, withExtraColumns } from "./editor-table.js?v=theme-3";
+import { createGlossaryEditor } from "./editor-glossary.js?v=theme-3";
+import { createMapFilterEditor, movedFilters } from "./editor-filters.js?v=theme-3";
 
 const sections = {
   records: { title: "Таблица усадеб", short: "Усадьбы", icon: "table", note: "Нажмите на ячейку, чтобы изменить значение." },
   glossary: { title: "Глоссарий", short: "Глоссарий", icon: "book", note: "Нажмите на текст или значок, чтобы изменить карточку термина." },
   filters: { title: "Фильтры карты", short: "Фильтры карты", icon: "sliders", note: "Меняйте названия, порядок и видимость значений. Предпросмотр обновляется сразу." },
-  tableFilters: { title: "Фильтры таблицы", short: "Фильтры таблицы", icon: "filter", note: "Выберите, в каких столбцах посетители смогут фильтровать таблицу." },
+  tableFilters: { title: "Фильтры таблицы", short: "Фильтры таблицы", icon: "filter", note: "Выберите, по каким атрибутам посетители смогут фильтровать таблицу." },
 };
 const collapseLabel = "Свернуть таблицу";
 const expandLabel = "На весь экран";
@@ -276,8 +276,8 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
   function renderTableFilters() {
     const block = el("div", "editor-table-filter-settings");
     const groups = [
-      ["Основные столбцы", EstateTable.columns.filter(column => column.visible)],
-      ["Дополнительные столбцы", EstateTable.columns.filter(column => !column.visible)],
+      ["Основные атрибуты", EstateTable.columns.filter(column => column.visible)],
+      ["Дополнительные атрибуты", EstateTable.columns.filter(column => !column.visible)],
     ];
     for (const [title, columns] of groups) {
       const group = el("section", "editor-toggle-group");

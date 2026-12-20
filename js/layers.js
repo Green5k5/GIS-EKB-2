@@ -38,6 +38,12 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
     },
     "Лягушья": { label: "Лягуший порядок / Лягушья улица", registry: "Лягуший порядок улица" }
   };
+  window.planStreetLabel = function (registry) {
+    return Object.values(STREET_RENAMES).find(entry => entry.registry === registry)?.label;
+  };
+  for (const name of ["Швецова", "Швецова улица", "ул. Швецова", "Швецова / Соколова улица"]) {
+    STREET_RENAMES[name] = STREET_RENAMES["Соколова"];
+  }
 
   // Улицы, от подписей которых «отвязано» окошко выбора усадеб (клик только
   // показывает название). Опознаются по названию и первой точке линии,
@@ -165,6 +171,15 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
       var label = f.name ? "р. " + f.name : "";
       var dam = POND_DAM_LAT[f.name];
       var open = f.lines, bed = [];
+      // Stop at the pond shoreline on basemap tile 15/21900/10064.
+      // Only extend the original mouth, preserving any later manual edits.
+      if (f.name === "Мельковка") {
+        open = open.map(line => {
+          const end = line.at(-1);
+          if (!end || Math.abs(end[0] - 56.8446009) > 1e-6 || Math.abs(end[1] - 60.6039874) > 1e-6) return line;
+          return [...line, [56.8444183, 60.6036439]];
+        });
+      }
       if (dam) {
         open = [];
         f.lines.forEach(function (line) {
@@ -174,7 +189,7 @@ var vectorLayersData = {"fortress":[{"name":"","lines":[[[56.8469722,60.5886976]
         });
       }
       if (bed.length) features.push({ kind: "riverbed", name: f.name, lines: bed, label: label + " (русло под прудом)" });
-      if (open.length) features.push({ kind: "river", name: f.name, joinTo: f.name === "Исеть" ? null : "Исеть", lines: open, label: label });
+      if (open.length) features.push({ kind: "river", name: f.name, joinTo: f.name === "Исеть" || f.name === "Мельковка" ? null : "Исеть", lines: open, label: label });
     });
     vectorLayersData.streets.forEach(function (f) {
       var rename = STREET_RENAMES[f.name];

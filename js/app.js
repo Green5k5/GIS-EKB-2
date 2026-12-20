@@ -1,10 +1,15 @@
 // Главная функция обновления
 function update() {
-  const filtered = getFiltered();
-  renderFilters();
+  const candidates = mapSearchCandidates();
+  const filtered = getFiltered(candidates);
+  tableRows = filtered;
+  tableState.page = 0;
+  syncTableInputs();
+  renderFilters(candidates);
   renderActiveTags();
   renderMap(filtered);
   renderMapTable(filtered);
+  if (document.getElementById("page-data").classList.contains("active")) renderEstateTable();
   if (mapTableSelectedId !== null && !filtered.some(item => Number(item.id) === Number(mapTableSelectedId))) closeSelected(true);
   showSearchResults(searchQuery, filtered);
   updateStats(filtered);
@@ -35,7 +40,7 @@ function zoomToSelection(animate) {
 function getResponsiveFitOptions(maxZoom) {
   const mobile = window.matchMedia("(max-width: 768px)").matches;
   return {
-    paddingTopLeft: [30, 30],
+    paddingTopLeft: [30 + mapTableInset(), 30],
     paddingBottomRight: [30, mobile ? 96 : 30],
     maxZoom
   };

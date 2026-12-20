@@ -127,6 +127,7 @@
       root.setAttribute("aria-roledescription", "карта");
       if (!root.getAttribute("aria-label")) root.setAttribute("aria-label", "Карта. Стрелки — перемещение, плюс и минус — масштаб");
       this.canvas = el("canvas", "kg-canvas", root);
+      this.canvas.style.opacity = "0";
       this.ctx = this.canvas.getContext("2d", { alpha: false });
       this.popupPane = el("div", "kg-popup-pane", root);
       this.tooltipEl = el("div", "kg-tooltip", root);
@@ -177,8 +178,6 @@
       this.insets = insets;
       if (W === this.W && H === this.H && dpr === this.dpr) return insetsChanged;
       this.W = W; this.H = H; this.dpr = dpr;
-      this.canvas.width = Math.round(W * dpr);
-      this.canvas.height = Math.round(H * dpr);
       this.canvas.style.width = W + "px";
       this.canvas.style.height = H + "px";
       return true;
@@ -458,8 +457,10 @@
       if (this._wheel) {
         const w = this._wheel;
         const diff = w.target - this.zoom;
+        const elapsed = Math.min(dt, w.first ? 16 : 32);
+        w.first = false;
         if (Math.abs(diff) < 0.002) { this._zoomAround(w.x, w.y, w.target); this._wheel = null; }
-        else { this._zoomAround(w.x, w.y, this.zoom + diff * Math.min(1, dt / 70)); active = true; }
+        else { this._zoomAround(w.x, w.y, this.zoom + diff * (1 - Math.exp(-elapsed / 62))); active = true; }
       }
       // инерция после перетаскивания
       if (this._inertia) {
@@ -499,6 +500,10 @@
 
     _draw() {
       const ctx = this.ctx, v = this._view();
+      // Changing the backing store clears the canvas. Resize and paint in one frame.
+      const width = Math.round(v.W * v.dpr), height = Math.round(v.H * v.dpr);
+      if (this.canvas.width !== width) this.canvas.width = width;
+      if (this.canvas.height !== height) this.canvas.height = height;
       ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
       ctx.globalAlpha = 1;
       const pal = window.KartografRender && KartografRender.PALETTES[this.theme];
@@ -519,6 +524,7 @@
       this._updatePopup();
       this._updateScale();
       this._updateZoomButtons();
+      if (this.canvas.style.opacity) this.canvas.style.opacity = "";
       if (pending) this._pendingTimer = this._pendingTimer || setTimeout(() => { this._pendingTimer = 0; this.requestRender(); }, 120);
     }
 
@@ -542,10 +548,13 @@
       };
       const m = nice(mpp * maxPx);
       this.scaleM.style.width = Math.round(m / mpp) + "px";
-      this.scaleM.textContent = m >= 1000 ? (m / 1000) + " км" : m + " м";
+      if (this._meters !== m) this.scaleM.textContent = m >= 1000 ? (m / 1000) + " км" : m + " м";
       const SAZH = 2.1336;   // казённая сажень, м
       const s = nice(mpp * maxPx / SAZH);
       this.scaleS.style.width = Math.round(s * SAZH / mpp) + "px";
+      this._meters = m;
+      if (this._sazhens === s) return;
+      this._sazhens = s;
       this.scaleS.textContent = s.toLocaleString("ru-RU") + " саж.";
     }
 
@@ -873,7 +882,7 @@
       delta = clamp(delta, -1, 1);
       this._anim = null; this._inertia = null;
       const base = this._wheel ? this._wheel.target : this.zoom;
-      this._wheel = { target: clamp(base + delta, this._minZ(), this.maxZoom), x: p.x, y: p.y };
+      this._wheel = { first: !this._wheel, target: clamp(base + delta, this._minZ(), this.maxZoom), x: p.x, y: p.y };
       this.hideTooltip();
       this.requestRender();
     }

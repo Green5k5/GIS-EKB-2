@@ -298,6 +298,7 @@
     _onMessage(m, worker) {
       if (m.type === "labels") {
         if (this.labels.get(m.key) !== worker) return;
+        this._layout = null;
         if (m.labels) this.labels.set(m.key, this._labelsToWorld(m.key, m.labels));
         else this.labels.delete(m.key);
         this.map.requestRender();
@@ -335,7 +336,7 @@
 
     /* ---------- Кадр: тайлы ---------- */
     draw(ctx, v) {
-      if (!this.ready) return true;
+      if (!this.ready) return !this.failed;
       const tz = Math.max(this.minData, Math.min(this.map.maxZoom, Math.round(v.zoom)));
       const scale = Math.pow(2, v.zoom - tz);
       const n = Math.pow(2, tz);
@@ -459,6 +460,18 @@
     /* ---------- Кадр: подписи ---------- */
     drawLabels(ctx, v) {
       if (!this.ready) return;
+      // Reuse stable placement during fades and tile arrivals.
+      const obstacles = this._obstacles(), t = performance.now();
+      const last = this._layout;
+      if (last && last.obstacles === obstacles && last.theme === this.theme &&
+          last.cx === v.cx && last.cy === v.cy && last.zoom === v.zoom &&
+          last.W === v.W && last.H === v.H && last.dpr === v.dpr &&
+          last.left === v.insets?.left && last.bottom === v.insets?.bottom &&
+          t < last.expires) {
+        this._drawPlaced(ctx, last.placed, t);
+        return;
+      }
+      this._layout = null;
       const fz = Math.floor(v.zoom + 1e-6);
       const lz = Math.max(this.minData, Math.min(this.maxData, fz));
       const az = Math.min(fz, 17);
@@ -534,16 +547,13 @@
       };
       // Панели поверх карты (масштаб, «Слои карты», кнопка темы) — тоже
       // препятствия: подпись не прячется под ними наполовину.
-      const obstacles = this._obstacles();
       for (const r of obstacles) insert(r);
       const lastByText = new Map();
-      const t = performance.now();
-            let animating = false;
-
+      let stable = true;
       for (const l of cands) {
         const sx = (l.wx - v.cx) * v.ws + v.W / 2, sy = (l.wy - v.cy) * v.ws + v.H / 2;
         if (sx < -200 || sx > v.W + 200 || sy < -60 || sy > v.H + 60) continue;
-        const sp = this._sprite(l, fz, pal, v.dpr);
+        const sp = this._spriteMetrics(l, fz, v.dpr);
         if (!sp) continue;
         const a = (l.k === "road" || l.k === "river") ? l.a * Math.PI / 180 : 0;
         const cos = Math.abs(Math.cos(a)), sin = Math.abs(Math.sin(a));
@@ -559,21 +569,35 @@
           if (prev && prev.some(p => Math.hypot(p[0] - sx, p[1] - sy) < 200)) continue;
         }
         if (collides(box)) continue;
+        if (!sp.canvas) this._paintSprite(sp, pal);
         insert(box);
         if (l.k === "road" || l.k === "river") (lastByText.get(l.t) || lastByText.set(l.t, []).get(l.t)).push([sx, sy]);
         const prev = this.labelSeen.get(l.id);
-        let t0 = prev && t - prev.last < 600 ? prev.t0 : t;
+        const t0 = prev && t - prev.last < 600 ? prev.t0 : t;
+        if (!prev) stable = false;
+        placed.push([l, sp, ax, ay, a, t0]);
+      }
+      let expires = t + 600;
+      for (const [id, entry] of seen) {
+        if (t - entry.last >= 600) {
+          seen.delete(id);
+          stable = false;
+        } else expires = Math.min(expires, entry.last + 600);
+      }
+      // A change in the seen set affects tie-breaking on the next pass.
+      if (stable) {
+        this._layout = { ...v, theme: this.theme, obstacles, placed, expires,
+          left: v.insets?.left, bottom: v.insets?.bottom };
+      }
+      this._drawPlaced(ctx, placed, t);
+    }
+
+    _drawPlaced(ctx, placed, t) {
+      let animating = false;
+      for (const [label, sp, ax, ay, a, t0] of placed) {
+        this.labelSeen.set(label.id, { t0, last: t });
         const alpha = Math.min(1, (t - t0) / 220);
         if (alpha < 1) animating = true;
-        placed.push([l, sp, ax, ay, a, alpha, t0]);
-      }
-      // помним и недавно скрытые подписи — вернувшись, они не мигают
-      const nextSeen = new Map();
-      for (const [id, v] of this.labelSeen) if (t - v.last < 600) nextSeen.set(id, v);
-      for (const p of placed) nextSeen.set(p[0].id, { t0: p[6], last: t });
-      this.labelSeen = nextSeen;
-
-      for (const [, sp, ax, ay, a, alpha] of placed) {
         ctx.globalAlpha = alpha;
         if (a) {
           ctx.save();
@@ -634,22 +658,31 @@
       }
     }
 
-    _sprite(l, z, pal, dpr) {
+    // Measure candidates once. Only labels that survive collision testing need a bitmap.
+    _spriteMetrics(l, z, dpr) {
       const f = this._font(l, z);
-      const key = l.k + "|" + f.font + "|" + (f.icon || "") + "|" + l.t;
-      let sp = this.sprites.get(key);
-      if (sp) return sp;
-      const c = document.createElement("canvas");
-      const x = c.getContext("2d");
+      const scale = Math.min(2, Math.max(1, dpr));
+      const key = [scale, l.k, f.font, f.ls, f.icon, l.t].join("|");
+      const cached = this.sprites.get(key);
+      if (cached) return cached;
+      const x = this._measureCtx ||= document.createElement("canvas").getContext("2d");
       x.font = f.font;
-      if (f.ls && "letterSpacing" in x) x.letterSpacing = f.ls + "px";
+      if ("letterSpacing" in x) x.letterSpacing = (f.ls || 0) + "px";
       const text = l.t || "";
       const tw = Math.ceil(x.measureText(text).width);
       const fs = parseFloat(f.font.match(/([\d.]+)px/)[1]);
-      const halo = 2.6;
-      const icon = f.icon ? 14 : 0;
+      const halo = 2.6, icon = f.icon ? 14 : 0;
       const w = tw + icon + halo * 2 + 2, h = Math.ceil(fs * 1.35 + halo * 2);
-      const scale = Math.min(2, Math.max(1, dpr));
+      const sp = { f, text, scale, halo, icon, w, h, ox: icon ? w / 2 - halo - 6 : 0, oy: 0 };
+      if (this.sprites.size >= 1500) this.sprites.delete(this.sprites.keys().next().value);
+      this.sprites.set(key, sp);
+      return sp;
+    }
+
+    _paintSprite(sp, pal) {
+      const { f, text, scale, halo, icon, w, h } = sp;
+      const c = sp.canvas = document.createElement("canvas");
+      const x = c.getContext("2d");
       c.width = Math.ceil(w * scale);
       c.height = Math.ceil(h * scale);
       x.scale(scale, scale);
@@ -679,11 +712,6 @@
         if ("letterSpacing" in x) x.letterSpacing = "0px";
         x.fillText(f.icon === "metro" ? "М" : "Ж", halo + 6, ty + 0.5);
       }
-      // смещение: у станции подпись справа от значка, якорь — значок
-      sp = { canvas: c, w, h, ox: f.icon ? (w / 2 - halo - 6) : 0, oy: 0 };
-      if (this.sprites.size > 1500) this.sprites.clear();
-      this.sprites.set(key, sp);
-      return sp;
     }
   }
 

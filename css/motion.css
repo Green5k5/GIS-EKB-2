@@ -1,0 +1,89 @@
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+}
+
+@keyframes show-content {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root { --slide: 240ms cubic-bezier(.22,.75,.22,1); }
+  .page.active:not(.map-page), .mobile-menu.show, .selected-section, .active-bar.show,
+  .map-table-selection-tools, .database-map-banner, .map-group-selection,
+  .table-filter-popover:popover-open, .table-ai-scope, .map-table-open,
+  details[open] > :is(#tableColumnChoices, #mapTableColumnChoices) {
+    animation: show-content 180ms ease-out;
+  }
+  .filter-find, .table-city-tabs button, .map-table-close, .table-filter-button,
+  .map-table-selection-tools button, .map-table-panel tr[data-id] {
+    transition: color .14s, background-color .14s, border-color .14s;
+  }
+  .filter-query, .map-table-open {
+    transition: border-color .15s, opacity .15s, top var(--slide);
+  }
+  @starting-style {
+    .filter-query:not([hidden]) { opacity: 0; }
+  }
+  @supports (interpolate-size: allow-keywords) {
+    .active-bar {
+      interpolate-size: allow-keywords;
+      height: 0;
+      overflow: clip;
+      transition: height var(--slide), display .24s allow-discrete;
+    }
+    .active-bar.show { height: auto; }
+    @starting-style { .active-bar.show { height: 0; } }
+  }
+}
+
+/* Keep the map measurable, including during a reload on another page. */
+#page-map:not(.active) {
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+}
+
+@media (min-width: 769px) and (prefers-reduced-motion: no-preference) {
+  @supports (transition-behavior: allow-discrete) {
+    #page-map { overflow: clip; }
+    #page-map .sidebar { z-index: 22; }
+    #page-map:not(.panel-dragging) :is(.sidebar, .map-table-panel) {
+      transition: margin-left var(--slide), left var(--slide), width var(--slide), translate var(--slide), opacity .17s,
+                  display .24s allow-discrete;
+    }
+    #page-map:not(.panel-dragging) .sidebar-toggle {
+      transition: left var(--slide), background-color .15s;
+    }
+    #page-map.filters-hidden .sidebar {
+      margin-left: calc(-1 * var(--filters-width, 340px));
+      opacity: 0;
+    }
+    #page-map .map-table-panel[hidden] {
+      translate: -18px 0;
+      pointer-events: none;
+      opacity: 0;
+    }
+    @starting-style {
+      #page-map:not(.filters-hidden) .sidebar {
+        margin-left: calc(-1 * var(--filters-width, 340px));
+        opacity: 0;
+      }
+      #page-map .map-table-panel:not([hidden]) {
+        translate: -18px 0;
+        opacity: 0;
+      }
+    }
+  }
+}
+
+@media (max-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .map-page .map-area { transition: margin-bottom var(--slide); }
+  @supports (transition-behavior: allow-discrete) {
+    .map-table-panel { transition: translate var(--slide), display .24s allow-discrete; }
+    .map-table-panel[hidden] { translate: 0 100%; pointer-events: none; }
+    @starting-style {
+      .map-table-panel:not([hidden]) { translate: 0 100%; }
+    }
+  }
+}

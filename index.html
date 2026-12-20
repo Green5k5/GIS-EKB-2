@@ -4,12 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>ГИС-реконструкция поселений Екатеринбургской агломерации</title>
-<link rel="stylesheet" href="css/style.css?v=glossary-icons">
+<link rel="stylesheet" href="css/style.css?v=row-stroke-2">
 <link rel="stylesheet" href="css/map-interactive.css?v=linked-table-selection">
 <link rel="stylesheet" href="css/scan-viewer.css?v=20261013-canvas">
-<link rel="stylesheet" href="css/header-preview.css?v=20261108-3">
-<link rel="stylesheet" href="css/data-workspace.css?v=6">
-<link rel="stylesheet" href="css/map-table.css?v=map-table-selection">
+<link rel="stylesheet" href="css/header-preview.css?v=row-stroke-2">
+<link rel="stylesheet" href="css/data-workspace.css?v=row-stroke-2">
+<link rel="stylesheet" href="css/map-table.css?v=independent-widths-1">
+<link rel="stylesheet" href="css/motion.css?v=row-stroke-2">
 <link rel="preload" href="/api/public/bootstrap" as="fetch" crossorigin>
 <link rel="preload" href="assets/basemap/basemap.json?v=20260927-team-area" as="fetch" crossorigin>
 </head>
@@ -99,8 +100,7 @@
 </div>
 
 <!-- СТРАНИЦА: КАРТА -->
-<div class="page map-page active" id="page-map">
-  <button class="sidebar-toggle" id="sidebarToggle">Фильтры</button>
+<div class="page map-page" id="page-map">
   <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="Закрыть фильтры" tabindex="-1"></button>
   <aside class="sidebar" id="sidebar">
     <button class="sidebar-handle" id="sidebarHandle" type="button" aria-controls="sidebarContent" aria-expanded="false">
@@ -123,22 +123,32 @@
       <div class="selected-section" id="selectedSection" style="display:none"><div class="filter-title">Выбранный участок</div><div class="selected-card" id="selectedCard"></div></div>
     <div id="filtersContainer"></div>
     </div>
+    <div class="panel-grip" role="separator" aria-orientation="vertical" aria-label="Ширина фильтров" aria-controls="sidebar" tabindex="0"></div>
   </aside>
+  <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-controls="sidebar" aria-expanded="true" title="Скрыть фильтры" aria-label="Скрыть фильтры">‹</button>
   <section class="map-table-panel" id="mapTablePanel" aria-label="Таблица участков" hidden>
+    <div class="panel-grip" role="separator" aria-orientation="vertical" aria-label="Ширина таблицы" aria-controls="mapTablePanel" tabindex="0"></div>
     <div class="map-table-head">
       <div>
-        <div class="map-table-title" id="mapTableTitle" tabindex="-1">Таблица участков</div>
-        <div class="map-table-count" id="mapTableCount" role="status"></div>
+        <div class="map-table-title" id="mapTableTitle" tabindex="-1" role="status">Выбрано участков: 0</div>
+        <div class="map-table-count" id="mapTableSelectionStats"></div>
       </div>
-      <details class="map-table-columns"><summary id="mapTableColumnsSummary">Столбцы</summary><div id="mapTableColumnChoices"></div></details>
+      <details class="map-table-columns">
+        <summary class="attribute-picker">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M9 9v11m6-11v11"/></svg>
+          <span id="mapTableColumnsSummary">Атрибуты</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <div id="mapTableColumnChoices"></div>
+      </details>
       <button class="map-table-close" id="mapTableClose" type="button" aria-label="Закрыть таблицу">×</button>
     </div>
     <div class="map-table-selection-tools" id="mapTableSelectionTools" hidden>
-      <div id="mapTableSelectionStats"></div>
-      <button type="button" id="mapTableShowAll">Все участки</button>
+      <button type="button" id="mapTableOnly" aria-pressed="false">Только выбранные</button>
+      <button type="button" id="mapTableShowAll">Снять выделение</button>
       <button type="button" id="mapTableExport">Скачать CSV</button>
     </div>
-    <div class="ds-table-wrap" role="region" aria-label="Список участков" tabindex="0">
+    <div class="ds-table-wrap" id="mapTableViewport" role="region" aria-label="Список участков" tabindex="0">
       <table class="ds-table">
         <thead id="mapTableHead"></thead>
         <tbody id="mapTableBody"></tbody>
@@ -321,28 +331,27 @@
 <div class="page" id="page-data">
   <div class="page-scroll">
     <div class="page-title">Данные и анализ</div>
-    <div class="page-sub">Исторический реестр усадеб · фильтры и выгрузка данных</div>
-    <section class="data-assistant data-assistant--unavailable" aria-labelledby="dataAssistantTitle">
-      <div class="data-assistant-copy">
-        <h2 id="dataAssistantTitle">Спросить у базы</h2>
-        <p>Пока работаем над ИИ-помощником. Для поиска по усадьбам воспользуйтесь таблицей ниже.</p>
-      </div>
-    </section>
     <section id="estateTableSection" class="estate-table-section" aria-labelledby="estateTableTitle">
-      <div class="table-section-heading"><div><h2 id="estateTableTitle">Таблица усадеб</h2><p>Фильтр — в заголовке каждого столбца. Нажмите на название, чтобы изменить порядок строк.</p></div><div class="table-main-actions"><button type="button" id="tableExpand" aria-expanded="false">На весь экран</button><button type="button" id="tableMap">Выборка на карте ↗</button><button type="button" id="tableExport" class="table-primary">Скачать CSV</button></div></div>
+      <div class="table-section-heading"><div><h2 id="estateTableTitle">Таблица усадеб</h2></div><div class="table-main-actions"><button type="button" id="tableExpand" aria-expanded="false">На весь экран</button><button type="button" id="tableMap" class="table-primary">Показать на карте ↗</button><button type="button" id="tableExport">Скачать CSV</button></div></div>
       <div class="table-ai-scope" id="tableAIScope" hidden><div><span class="table-kicker">ВЫБОРКА ПО ОТВЕТУ ИИ</span><strong id="tableAIScopeLabel"></strong><small id="tableAIScopeDescription"></small></div><button type="button" id="tableClearAI">Весь реестр ×</button></div>
       <div class="table-selection-stats" id="tableSelectionStats" aria-label="Статистика текущей выборки"></div>
       <div class="table-toolbar">
         <label class="table-search"><span class="sr-only">Поиск по всем полям таблицы</span><input class="ds-filter" id="dsFilter" type="search" placeholder="Поиск по всем полям таблицы…"></label>
         <div class="table-city-tabs" role="group" aria-label="Поселение в таблице"><button type="button" class="active" data-table-city="" aria-pressed="true">Все</button><button type="button" data-table-city="Екатеринбург" aria-pressed="false">Екатеринбург</button><button type="button" data-table-city="Нижне-Исетск" aria-pressed="false">Нижне-Исетск</button><button type="button" data-table-city="Уктус" aria-pressed="false">Уктус</button></div>
-        <details class="table-columns"><summary id="tableColumnsSummary">Столбцы</summary><div id="tableColumnChoices"></div></details>
+        <details class="table-columns">
+          <summary class="attribute-picker">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M9 9v11m6-11v11"/></svg>
+            <span id="tableColumnsSummary">Атрибуты</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div id="tableColumnChoices"></div>
+        </details>
         <button type="button" id="tableResetFilters">Сбросить фильтры</button>
       </div>
-      <div class="table-filter-chips" id="tableFilterChips" aria-label="Фильтры столбцов"></div>
-      <div class="table-scroll-hint">Таблица прокручивается вправо. Через «Столбцы» доступны семья, служба, примечания и другие сведения.</div>
+      <div class="shared-selection" id="dataSelection" hidden><button type="button" id="dataOnly" aria-pressed="false">Только выбранные</button><button type="button" id="dataClearSelection">Снять выделение</button></div>
+      <div class="table-filter-chips" id="tableFilterChips" aria-label="Фильтры по атрибутам"></div>
       <div class="ds-table-wrap" role="region" aria-label="Таблица усадеб для анализа" tabindex="0"><table class="ds-table" id="dsTable"><thead id="dsTableHead"></thead><tbody id="dsTableBody"></tbody></table></div>
       <div class="table-pagination"><span id="dsTableInfo" role="status" aria-live="polite"></span><label>Строк на странице <select id="tablePageSize"><option value="50">50</option><option value="100" selected>100</option><option value="250">250</option><option value="0">Все</option></select></label><div class="table-page-buttons"><button type="button" data-table-page="first" aria-label="Первая страница">«</button><button type="button" data-table-page="prev" aria-label="Предыдущая страница">‹</button><span id="tablePageNumber"></span><button type="button" data-table-page="next" aria-label="Следующая страница">›</button><button type="button" data-table-page="last" aria-label="Последняя страница">»</button></div></div>
-      <p class="table-export-note">CSV содержит все поля и все строки текущей выборки с учётом фильтров и сортировки — независимо от страницы и скрытых столбцов. Формат для Excel: UTF-8, разделитель «;», десятичная запятая.</p>
     </section>
     <div class="content-card table-citation"><strong>Цитирование · CC BY 4.0</strong><p>Пименова К. Д. и др. ГИС-реконструкция поселений Екатеринбургской агломерации (1809–1810). УрФУ, 2023–2026.</p></div>
   </div>
@@ -393,6 +402,15 @@
       </div>
     </section>
 
+    <section class="team-section team-support">
+      <h2>Поддержка реализации проекта</h2>
+      <div class="team-people">
+        <div class="team-person"><h3>Сергей Соколов</h3></div>
+        <div class="team-person"><h3>Игорь Пушкарев</h3></div>
+        <div class="team-person"><h3>Владислав Ившин</h3></div>
+      </div>
+    </section>
+
     <section class="team-section">
       <h2>ГИС-модель</h2>
       <div class="team-settlements">
@@ -433,10 +451,6 @@
       </div>
     </section>
 
-    <section class="team-section team-support">
-      <h2>Поддержка реализации проекта</h2>
-      <p>Сергей Соколов · Игорь Пушкарев · Владислав Ившин</p>
-    </section>
     <div class="footer">
       <div>&copy; 2023–2026 Уральский федеральный университет<br>Лаборатория цифровых технологий в историко-культурных исследованиях</div>
       <div style="text-align:right"><a href="https://dlab-urgi.urfu.ru/ru/">dlab-urgi.urfu.ru</a><br>Лицензия CC BY 4.0</div>
@@ -446,24 +460,25 @@
 
 <script src="js/kartograf/mvt.js?v=20260912"></script>
 <script src="js/kartograf/render.js?v=20260927-team-area"></script>
-<script src="js/kartograf/map.js?v=public-estate-selection"></script>
-<script src="js/kartograf/basemap.js?v=first-worker"></script>
-<script src="js/kartograf/layers.js?v=map-analysis"></script>
-<script src="js/api-bootstrap.js?v=map-startup"></script>
+<script src="js/kartograf/map.js?v=map-perf-1"></script>
+<script src="js/kartograf/basemap.js?v=map-perf-1"></script>
+<script src="js/kartograf/layers.js?v=map-perf-1"></script>
+<script src="js/api-bootstrap.js?v=row-stroke-2"></script>
 <script src="js/data.js?v=20261105-sort"></script>
-<script src="js/utils.js?v=map-table-selection"></script>
-<script src="js/map.js?v=linked-table-selection"></script>
-<script src="js/filters.js?v=filter-titles"></script>
-<script src="js/ui.js?v=map-table-selection"></script>
+<script src="js/utils.js?v=row-stroke-2"></script>
+<script src="js/map.js?v=map-perf-1"></script>
+<script src="js/filters.js?v=map-perf-1"></script>
+<script src="js/map-panels.js?v=row-stroke-2"></script>
+<script src="js/ui.js?v=row-stroke-2"></script>
 <script src="js/table-model.js?v=3"></script>
-<script src="js/map-table.js?v=linked-table-selection"></script>
-<script src="js/table.js?v=map-table-selection"></script>
+<script src="js/map-table.js?v=independent-widths-1"></script>
+<script src="js/table.js?v=independent-widths-1"></script>
 <script src="js/glossary-map.js?v=linked-table-selection"></script>
 <script src="js/glossary-icons.js?v=1"></script>
-<script src="js/glossary.js?v=glossary-icons"></script>
-<script src="js/infographics.js?v=20261013-map-results"></script>
-<script src="js/app.js?v=map-table-selection"></script>
-<script src="js/street-selection.js?v=20261214-streets"></script>
-<script src="js/layers.js?v=20261214-streets"></script>
+<script src="js/glossary.js?v=motion-1"></script>
+<script src="js/infographics.js?v=row-stroke-2"></script>
+<script src="js/app.js?v=row-stroke-2"></script>
+<script src="js/street-selection.js?v=plan-label-1"></script>
+<script src="js/layers.js?v=pond-shore-1"></script>
 </body>
 </html>

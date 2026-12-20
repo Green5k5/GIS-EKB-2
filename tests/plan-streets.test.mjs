@@ -85,3 +85,26 @@ test('empty plans and manually drawn streets are preserved', () => {
   data.streets.push({ name: 'Мокрая', lines: [[[56.841, 60.61], [56.837, 60.612]]] });
   assert.equal(makeLayer(data).features.length, 1);
 });
+
+test('both street names show the joint label and keep the original registry selection', () => {
+  const label = 'Швецова / Соколова улица';
+  for (const name of ['Соколова', 'Швецова', 'Швецова улица']) {
+    const layer = makeLayer({ rivers: [], fortress: [], streets: [{ name, lines: [[[56.823, 60.621], [56.820, 60.622]]] }] });
+    const feature = street(layer, name);
+    assert.equal(feature.label, label);
+    assert.equal(feature.registryStreet, 'Швецова улица');
+    let selection;
+    ctx.applyDatabaseMapFilter = (ids, description) => { selection = { ids, description }; };
+    ctx.selectHistoricStreet(feature);
+    assert.equal(selection.description, label);
+    assert.ok(selection.ids.length > 0);
+  }
+});
+
+test('Melkovka ends on the pond bank without snapping to the submerged Iset bed', () => {
+  const river = makeLayer(source).features.find(f => f.name === 'Мельковка');
+  const mouth = point(river, -1);
+  assert.ok(Math.abs(mouth.lat - 56.8444183) < 1e-6);
+  assert.ok(Math.abs(mouth.lng - 60.6036439) < 1e-6);
+  assert.equal(river.joinTo, null);
+});

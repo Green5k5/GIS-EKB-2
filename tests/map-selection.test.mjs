@@ -8,6 +8,21 @@ for (const file of ["map.js", "layers.js"]) {
   runInContext(readFileSync(new URL("../js/kartograf/" + file, import.meta.url), "utf8"), context);
 }
 const { FeatureLayer, unproject } = context.window.Kartograf;
+test("resizing preserves the last canvas frame until paint", () => {
+  const map = Object.create(context.window.Kartograf.Map.prototype);
+  map.canvas = { width: 600, height: 400, style: {} };
+  map.container = { getBoundingClientRect: () => ({ width: 900, height: 500 }) };
+  assert.ok(map._resize());
+  assert.equal(map.W, 900);
+  assert.equal(map.canvas.width, 600);
+  assert.equal(map.canvas.height, 400);
+  map.ctx = { setTransform() {}, fillRect() {} };
+  map.layers = [];
+  map._updatePopup = map._updateScale = map._updateZoomButtons = () => {};
+  map._draw();
+  assert.equal(map.canvas.width, 900);
+  assert.equal(map.canvas.height, 500);
+});
 const coordinate = ([x, y]) => {
   const { lat, lng } = unproject(x, y);
   return [lat, lng];

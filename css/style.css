@@ -3913,7 +3913,7 @@ body.dark-theme .scan-text a:hover {
   display: grid;
   grid-template-columns: minmax(220px, 290px) minmax(0, 1fr);
   align-items: center;
-  gap: clamp(32px, 6vw, 72px);
+  gap: 24px clamp(32px, 6vw, 72px);
   padding: 16px 0 48px;
   border-bottom: 1px solid var(--border);
 }
@@ -3925,7 +3925,14 @@ body.dark-theme .team-logo-light { display: none; }
 body.dark-theme .team-logo-dark { display: block; }
 .team-organization .team-lab-link { color: var(--text); font-size: clamp(18px, 2vw, 24px); font-weight: 700; line-height: 1.25; text-decoration: none; overflow-wrap: anywhere; }
 .team-organization .team-lab-link:hover, .team-organization .team-lab-link:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
-.team-organization h2 { font: 700 25px/1.25 Georgia, serif; margin-bottom: 16px; }
+.team-organization h2 { font: 700 25px/1.25 Georgia, serif; margin: 0; }
+@media (min-width: 769px) {
+  .team-organization-brand, .team-organization-copy { display: contents; }
+  .team-organization img, .team-organization h2 { grid-row: 1; }
+  .team-organization .team-lab-link, .team-organization p { grid-row: 2; }
+  .team-organization img, .team-organization .team-lab-link { grid-column: 1; }
+  .team-organization h2, .team-organization p { grid-column: 2; }
+}
 .team-organization h2 a { color: var(--text); text-decoration: none; }
 .team-organization h2 a:hover, .team-organization h2 a:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
 .team-organization p { max-width: 38ch; color: var(--body); font-size: 17px; font-weight: 600; line-height: 1.5; }
@@ -3947,8 +3954,8 @@ body.dark-theme .team-logo-dark { display: block; }
 .team-settlement p { color: var(--body); font-size: 15px; line-height: 1.55; }
 
 .team-partners { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
-.team-partner { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 14px; }
-.team-partner img { width: min(175px, 100%); height: 102px; object-fit: contain; object-position: left center; }
+.team-partner { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; gap: 14px; }
+.team-partner img { width: min(175px, 100%); height: 102px; object-fit: contain; object-position: center; }
 .team-partner span { font: 700 14px/1.4 Georgia, serif; color: var(--text); }
 .team-support { padding-bottom: 8px; }
 .team-support p { color: var(--body); font-size: 14px; line-height: 1.6; }
@@ -3963,6 +3970,7 @@ body.dark-theme .team-logo-dark { display: block; }
   .median-bars, .team-people { grid-template-columns: 1fr; }
   .team-organization { grid-template-columns: 1fr; gap: 28px; padding-bottom: 36px; }
   .team-organization-brand { gap: 16px; }
+  .team-organization h2 { margin-bottom: 12px; }
   .team-organization img { width: min(230px, 72%); }
   .team-organization p { font-size: 16px; }
   .team-section { margin-top: 40px; }

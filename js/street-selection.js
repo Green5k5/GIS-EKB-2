@@ -61,7 +61,8 @@ function selectHistoricStreet(feature, event) {
   const label = feature.streetName || feature.label.replace(/^ул\.\s*/u, '');
   const match = resolveHistoricStreet(label);
   const apply = group => {
-    const description = feature.label === label ? label : [...group.values].join(' / ');
+    const description = feature.registryStreet ? feature.label :
+      feature.label === label ? label : [...group.values].join(' / ');
     applyDatabaseMapFilter(group.ids, description, 'Подпись на историческом плане: ' + label, { kind: 'street', streetId: feature.id });
     map.closePopup(); map.hideTooltip();
   };

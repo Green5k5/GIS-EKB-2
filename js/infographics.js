@@ -12,10 +12,7 @@ let infoFactIndex = 0;
 let infoExpanded = {};
 
 function infoSubset(exceptKey) {
-  return allData.filter(item => {
-    if (!matchesDatabaseMapFilter(item)) return false;
-    if (searchQuery && !matchesSearch(item, searchQuery)) return false;
-    if (typeof matchesArea === "function" && !matchesArea(item)) return false;
+  return mapSearchCandidates().filter(item => {
     for (let i = 0; i < FILTERS.length; i++) {
       const f = FILTERS[i];
       if (f.key !== exceptKey && state[f.key].size > 0 && !state[f.key].has(item[f.key])) return false;
