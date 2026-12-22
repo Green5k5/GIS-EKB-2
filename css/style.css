@@ -628,8 +628,11 @@ body {
   margin-bottom: 3px;
 }
 
+.popup-row > span { min-width:0; overflow-wrap:anywhere; }
 .popup-lbl {
   color: var(--muted);
+  flex:0 0 42%;
+  hyphens:auto;
   min-width: 75px;
 }
 

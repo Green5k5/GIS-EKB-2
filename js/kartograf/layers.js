@@ -28,6 +28,13 @@
       this.img = null;
       this.state = "idle";
     }
+    setBounds(bounds) {
+      this.bounds = new K.LatLngBounds(bounds);
+      this.nw = project(this.bounds.north, this.bounds.west);
+      this.se = project(this.bounds.south, this.bounds.east);
+      this._map?.requestRender();
+      return this;
+    }
     getBounds() { return this.bounds; }
     setOpacity(v) { this.opacity = v; if (this._map) this._map.requestRender(); return this; }
     setVisible(v) { this.visible = v; if (this._map) this._map.requestRender(); return this; }

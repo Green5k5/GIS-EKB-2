@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { fieldName } from "./ingest-core.js";
+import { fieldName, parseArea } from "./ingest-core.js";
 
 const clean = (v) =>
   String(v ?? "")
@@ -102,6 +102,7 @@ export function compare(sheet, snapshot, fallback) {
     if (id) counts.set(id, (counts.get(id) || 0) + 1);
     source.push({
       row,
+      settlementId: s?.id,
       num,
       id,
       line: first + i,
@@ -111,9 +112,12 @@ export function compare(sheet, snapshot, fallback) {
   const changes = [],
     issues = [],
     same = [];
+  const blanks = [];
+  const additions = [],
+    scope = new Set();
   let matched = 0;
-  for (const { row, num, id, line, city } of source) {
-    const record = known.get(id);
+  for (const { row, num, id, line, city, settlementId } of source) {
+    let record = known.get(id);
     const info = {
       num,
       city,
@@ -132,25 +136,25 @@ export function compare(sheet, snapshot, fallback) {
           ? "Повтор в Excel"
           : record === null
             ? "Повтор в базе"
-            : !record
-              ? "Нет в базе"
-              : "";
+            : "";
     if (reason) {
       issues.push({ ...info, label: reason });
       continue;
     }
-    matched++;
+    scope.add(settlementId);
+    const fresh = !record;
+    if (fresh) record = { num, settlementId };
+    else matched++;
     const start = changes.length,
       errors = issues.length;
     columns.forEach(({ field, label }, j) => {
-      if (!field || field === "num" || field === "settlement" || !clean(row[j]))
-        return;
+      if (!field || field === "num" || field === "settlement") return;
       let value = clean(row[j]),
         old = record[field],
         group = null,
         prop = field;
-      if (field === "area_sazh") {
-        value = Number(value.replace(",", "."));
+      if (field === "area_sazh" && value) {
+        value = parseArea(value);
         if (!Number.isFinite(value) || value < 0) {
           issues.push({
             ...info,
@@ -164,13 +168,33 @@ export function compare(sheet, snapshot, fallback) {
         group = field === "sourceKey" ? "sourceData" : "extra";
         const title = group === "extra" ? field.slice(6) : label;
         const find = (obj) =>
-          Object.keys(obj || {}).find((k) => simple(k) === simple(title));
+          Object.keys(obj || {}).find(
+            (k) =>
+              simple(k) === simple(title) ||
+              (group === "extra" && column(k) === field),
+          );
         prop = find(record[group]) || title;
         old =
           record[group]?.[prop] ?? record.sourceData?.[find(record.sourceData)];
         value = row[j];
+        if (field === "extra:Дворянство") {
+          if (["да", "true"].includes(key(value))) value = true;
+          if (["нет", "false"].includes(key(value))) value = false;
+        }
+      }
+      if (!clean(value)) {
+        if (!fresh && clean(old))
+          blanks.push({ id: record.id, line, city, num, label, old });
+        return;
       }
       if (clean(old) === clean(value)) return;
+      if (
+        field === "area_sazh" &&
+        old != null &&
+        old !== "" &&
+        Math.abs(Number(old) - value) < 1e-10
+      )
+        return;
       changes.push({
         ...info,
         id: record.id,
@@ -179,11 +203,24 @@ export function compare(sheet, snapshot, fallback) {
         label,
         old,
         value,
+        ...(field === "area_sazh" && clean(row[j]).includes("(")
+          ? { sourceValue: row[j] }
+          : {}),
         manual: !!record.localEdit,
         selected: !record.localEdit,
       });
     });
-    if (changes.length === start && issues.length === errors)
+    if (fresh) {
+      for (const { group, prop, value, sourceValue, label } of changes.splice(
+        start,
+      )) {
+        if (sourceValue != null)
+          (record.sourceData ??= {})[label] = sourceValue;
+        if (group) (record[group] ??= {})[prop] = value;
+        else record[prop] = value;
+      }
+      if (issues.length === errors) additions.push(record);
+    } else if (changes.length === start && issues.length === errors)
       same.push({ ...info, label: "Без изменений" });
   }
   return {
@@ -191,6 +228,15 @@ export function compare(sheet, snapshot, fallback) {
     issues,
     same,
     matched,
+    additions,
+    blanks,
+    removals: snapshot.records
+      .filter(
+        (r) =>
+          scope.has(r.settlementId) &&
+          !counts.has(identity({ id: r.settlementId }, r.num)),
+      )
+      .map((r) => r.id),
     ignored: columns.filter((c) => c.label && !c.field).map((c) => c.label),
   };
 }

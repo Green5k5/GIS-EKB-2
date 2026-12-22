@@ -207,7 +207,7 @@ const server=http.createServer(async (req,res)=>{
       }
       if (url.pathname === '/admin' || url.pathname === '/admin/') {
         if (serveFile(req, res, 'server/admin/index.html')) return;
-      } else if (/^\/admin\/(?:admin\.(?:js|css)|import-policy\.js|site-editor\.(?:js|css)|editor-(?:dom|table|glossary|filters|excel)\.js)$/.test(url.pathname)) {
+      } else if (/^\/admin\/(?:admin\.(?:js|css)|import-policy\.js|site-editor\.(?:js|css)|editor-(?:dom|table|glossary|filters|excel|tools)\.js)$/.test(url.pathname)) {
         if (serveFile(req, res, `server${url.pathname}`)) return;
       } else {
         const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);

@@ -174,8 +174,8 @@ test('map table uses the same attribute filters and sort order as the data table
   assert.deepEqual(Array.from(run('getFiltered().map(r => r.id)')), [3, 1]);
   run('tableState.filters.clear(); tableState.sort = null;');
   run('tableState.visible = new Set(EstateTable.columns.map(c => c.key)); renderMapTable(allData);');
-  assert.equal((element('mapTableHead').innerHTML.match(/scope="col"/g) || []).length, 25);
+  assert.equal((element('mapTableHead').innerHTML.match(/scope="col"/g) || []).length, 35);
   assert.match(element('mapTableBody').innerHTML, /Женат/);
   assert.match(element('mapTableBody').innerHTML, /Сведения из реестра/);
-  assert.match(element('mapTableColumnChoices').innerHTML, /Скан источника/);
+  assert.match(element('mapTableColumnChoices').innerHTML, /Цифровой образ источника/);
 });

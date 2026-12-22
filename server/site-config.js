@@ -4,7 +4,7 @@ export const filterFields = ["settlement", "num", "street", "buildingType", "sur
   "name", "patronymic", "soslovie", "familyStatus", "sex", "serviceType", "rank",
   "position", "servicePlace", "registrationPlace"];
 const tableFields = [...filterFields, "owner", "area_sazh", "source", "scanUrl",
-  "notes", "extra", "sourceData", "lat", "lng", "id"];
+  "notes", "spouseSurname", "spouseName", "spousePatronymic", "nobility", "rankClass", "serviceStatus", "awards", "institutionName", "arshin", "quarter", "institutionType", "sourceRowNumber", "lat", "lng", "id"];
 const glossaryIcons = [
   ["book", "Книга"],
   ["people", "Люди", "Сословно-профессиональные группы"],
@@ -51,7 +51,7 @@ export function siteConfiguration(snapshot) {
     filters: content.filters ?? defaults.filters,
     areaFilter: content.areaFilter ?? defaults.areaFilter,
     areaFilterTitle: content.areaFilterTitle ?? "Площадь усадьбы",
-    tableFilters: content.tableFilters ?? tableFields,
+    tableFilters: (content.tableFilters ?? tableFields).filter(key => tableFields.includes(key)),
     tableFields,
     texts: { ...defaults.texts, ...content.texts },
     filterFields,

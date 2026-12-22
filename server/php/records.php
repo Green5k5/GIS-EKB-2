@@ -82,6 +82,7 @@ function editRecord(?int $id, array $changes, bool $activeOnly = false): int
         if ($field === 'geometry' && !empty($changes['geometry'])) return false;
         return !isset($changes[$field]) || $changes[$field] === '' || $changes[$field] == ($previous[$field] ?? '');
     }));
+    if (!$activeOnly && ($changes['issues'] ?? null) === []) $row['issues'] = [];
     $row['plotId'] = $previous['plotId'] ?? null;
     if (!empty($changes['geometry'])) $row = placePlot($row, $changes['geometry'], $row['plotId']);
     return saveRecord($row, $id, true);
@@ -93,7 +94,15 @@ function applyRecordEdits(mixed $rows): void
     foreach ($rows as $row) {
         $id = $row['id'] ?? null;
         $changes = $row['changes'] ?? null;
-        if (!is_int($id) || $id < 1 || !is_array($changes) || array_is_list($changes)) {
+        $action = $row['action'] ?? null;
+        $create = $action === 'create' && $id === null;
+        $validId = is_int($id) && $id > 0;
+        if ($action === 'archive' && $validId) {
+            if (!query("UPDATE records SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='active'", [$id])->rowCount())
+                throw new InvalidArgumentException('Усадьба не найдена.');
+            continue;
+        }
+        if ((!$create && (!$validId || $action !== null)) || !is_array($changes) || array_is_list($changes)) {
             throw new InvalidArgumentException('Некорректные поля таблицы.');
         }
         foreach ($changes as $field => $value) {

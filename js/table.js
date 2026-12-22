@@ -20,7 +20,7 @@ function tableCell(record, column) {
     const n = EstateTable.number(v);
     return n === null ? '—' : tableFormat(n);
   }
-  return tableEscape(v || '—');
+  return tableEscape(v === '' || v == null ? '—' : v);
 }
 function clearSharedTableConditions() {
   tableState.filters.clear();

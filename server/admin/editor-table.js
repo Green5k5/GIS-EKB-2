@@ -1,31 +1,17 @@
-import { button, el, escapeHtml, field, formatNumber, glyph, loadEditorStyles, searchBox, selectInput, textInput } from "./editor-dom.js?v=theme-3";
+import { button, el, escapeHtml, field, formatNumber, glyph, loadEditorStyles, searchBox, selectInput, textInput } from "./editor-dom.js?v=studio-6";
 
 export const jsonRecordFields = ["extra", "sourceData"];
 export const numericRecordFields = ["area_sazh", "lat", "lng"];
-const extraColumns = [
-  ["rankClass", "Ранг согласно табели", true],
-  ["spouseSurname", "Фамилия супруга"],
-  ["spouseName", "Имя супруга"],
-  ["spousePatronymic", "Отчество супруга"],
-  ["nobility", "Дворянство"],
-  ["serviceStatus", "Статус мужчины"],
-  ["awards", "Сведения о награждениях"],
-  ["institutionType", "Род институции"],
-  ["institutionName", "Название институции"],
-  ["arshin", "Аршин"],
-  ["quarter", "Четверть"],
-].map(([key, label, visible = false]) => ({ key, label, visible, numeric: false }));
-const sourceRowColumn = { key: "sourceRowNumber", label: "Порядковый номер строки в таблице", numeric: false };
-const columns = EstateTable.columns.flatMap(column => column.key === "rank" ? [column, extraColumns[0]] : [column])
-  .concat(extraColumns.slice(1), sourceRowColumn);
+const columns = EstateTable.columns;
+const extraColumns = columns.filter(c => Object.hasOwn(EstateTable.legacy,c.key));
 const columnsByKey = new Map(columns.map(column => [column.key, column]));
-const extraByKey = new Map(extraColumns.map(column => [column.key, column.label]));
-const headerKey = label => EstateTable.normalize(label).replace(/\s+/g, " ")
-  .replace(/ \((?:если указано|действующий \/ отставной)\)$/, "");
+const sourceRowColumn = columnsByKey.get("sourceRowNumber");
+const extraByKey = new Map(Object.entries(EstateTable.legacy));
+const headerKey = EstateTable.headerKey;
 const facetBatchSize = 100;
 const rowHeight = 76;
 const overscan = 8;
-const columnWidths = { num: 72, owner: 228, street: 228, soslovie: 167, source: 200, map: 76 };
+const columnWidths = { num: 72, buildingType:235, familyStatus:190, sourceRowNumber:190, area_sazh:160, owner: 228, street: 228, soslovie: 167, source: 200, map: 76 };
 
 function draftObject(value, original) {
   if (typeof value !== "string") return value ?? original;
@@ -39,16 +25,17 @@ function draftObject(value, original) {
 export function withExtraColumns(record, draft) {
   const sourceData = draftObject(draft?.sourceData, record.sourceData);
   const extraData = draftObject(draft?.extra, record.extra);
-  const source = new Map(Object.entries(sourceData || {}).map(([label, value]) => [headerKey(label), value]));
-  const extra = new Map(Object.entries(extraData || {}).map(([label, value]) => [headerKey(label), value]));
-  const fields = Object.fromEntries(extraColumns.map(({ key, label }) => {
-    const header = headerKey(label);
-    return [key, extra.get(header) ?? source.get(header) ?? ""];
-  }));
-  return { ...record, ...fields, sourceRowNumber: source.get(headerKey(sourceRowColumn.label)) ?? "", ...draft };
+  const stored = { extra:extraData, sourceData, sourceKey:record.sourceKey };
+  const fields = Object.fromEntries([...extraColumns,sourceRowColumn].map(({key}) =>
+    [key,EstateTable.nestedValue(stored,key)]));
+  return { ...record, ...fields, ...draft };
 }
 
-export function mergeExtraColumnEdits(changes, originalExtra) {
+export function mergeExtraColumnEdits(changes, originalExtra, originalSource) {
+  if (Object.hasOwn(changes,sourceRowColumn.key)) {
+    changes.sourceData = {...(changes.sourceData ?? originalSource),[sourceRowColumn.label]:changes.sourceRowNumber};
+    delete changes.sourceRowNumber;
+  }
   let extra;
   for (const [key, value] of Object.entries(changes)) {
     const label = extraByKey.get(key);
@@ -57,9 +44,10 @@ export function mergeExtraColumnEdits(changes, originalExtra) {
     const header = headerKey(label);
     const aliases = Object.keys(extra).filter(existing => headerKey(existing) === header);
     const storedLabel = aliases[0] ?? label;
+    // Keep unrelated attributes intact, including ones from other workbook versions.
     for (const alias of aliases) delete extra[alias];
     // An empty override also clears a value present in the original workbook data.
-    extra[storedLabel] = value;
+    extra[storedLabel] = key === "nobility" && ["true","false"].includes(value) ? value === "true" : value;
     delete changes[key];
   }
   if (extra) changes.extra = extra;
@@ -71,14 +59,14 @@ export const isExtraColumn = key => extraByKey.has(key);
 export const recordFieldLabel = key => key === "settlementId" ? "Поселение" : columnLabel(key);
 
 export function recordFieldText(key, value) {
-  if (jsonRecordFields.includes(key) && typeof value !== "string") return JSON.stringify(value ?? {}, null, 2);
+  if (jsonRecordFields.includes(key) && typeof value !== "string") return JSON.stringify(Array.isArray(value) && !value.length ? {} : value ?? {}, null, 2);
   return String(value ?? "");
 }
 
 const defaultColumns = () => new Set(columns.filter(column => column.visible).map(column => column.key));
 
 function columnFields(key) {
-  if (key === "id" || key === sourceRowColumn.key) return [];
+  if (key === "id") return [];
   if (key === "owner") return ["surname", "name", "patronymic"];
   return [key === "settlement" ? "settlementId" : key];
 }
@@ -86,13 +74,26 @@ const fieldsByColumn = new Map(columns.map(column => [column.key, columnFields(c
 
 function cellText(record, column) {
   const { key, numeric } = column;
-  const value = jsonRecordFields.includes(key) && typeof record[key] === "string"
-    ? record[key] : EstateTable.value(record, key);
+  const value = EstateTable.value(record, key);
   if (numeric) {
     const number = EstateTable.number(value);
     return number == null ? "—" : formatNumber(number);
   }
   return key === "scanUrl" && value ? "Ссылка на скан" : String(value ?? "") || "—";
+}
+
+export function restoreNested(record, baseline, key) {
+  const title = key === sourceRowColumn.key ? sourceRowColumn.label : extraByKey.get(key);
+  const changes = {};
+  for (const field of jsonRecordFields) {
+    const current = draftObject(record[field], {});
+    const next = { ...current };
+    const matches = name => headerKey(name) === headerKey(title);
+    for (const name of Object.keys(next)) if (matches(name) && !Object.hasOwn(baseline[field] || {}, name)) delete next[name];
+    for (const [name, value] of Object.entries(baseline[field] || {})) if (matches(name)) next[name] = value;
+    if (JSON.stringify(next) !== JSON.stringify(current)) changes[field] = recordFieldText(field, next);
+  }
+  return changes;
 }
 
 export function changedEstateColumns(record, previous, changes = {}) {
@@ -194,7 +195,7 @@ export function createEstatePreview(host) {
       for (const key of highlights) changed.add(key);
       return { index, before, after, highlights, searchText: EstateTable.normalize(`№ ${row.num} · ${settlement}`) };
     });
-    const aliases = new Set(fieldsByColumn.get("owner"));
+    const aliases = new Set(["owner"]);
     shown = previewColumns.filter(column => column.visible || column.key === "map" ||
       (column.key !== "id" && !aliases.has(column.key) && changed.has(column.key)));
     head.innerHTML = `<tr>${shown.map(({ key, label }) => `<th data-column="${key}" scope="col">
@@ -216,7 +217,51 @@ export function createEstatePreview(host) {
   return { styled, setRecords, render };
 }
 
-export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChanges, getHighlights, isChanged, changeRecord, changeRecords, openRecord }) {
+export function createImportTable(host, compareMap) {
+  const shadow = host.attachShadow({mode:"open"});
+  const viewport = el("div", "editor-viewport");
+  viewport.id = "page-data";
+  shadow.append(viewport);
+  let snapshot, rows, originals;
+  const table = createEstateEditor({
+    preview:true, getSnapshot:()=>snapshot, getRecords:()=>rows, isChanged:()=>true,
+    getHighlights:r=>r.highlights,
+    previousValue:(id,key)=>originals.has(id) ? cellText(originals.get(id), columnsByKey.get(key)) : undefined,
+  });
+  viewport.append(table.block);
+  return {
+    styled:loadEditorStyles(shadow),
+    show(data, edits) {
+      snapshot = data;
+      const cities = new Map(data.settlements.map(s=>[s.id,s.name]));
+      const expand = r=>withExtraColumns({...r, settlement:cities.get(r.settlementId)});
+      originals = new Map(data.records.map(r=>[r.id,expand(r)]));
+      rows = edits.map(({id,action,changes,mapId}, i)=>{
+        const old = originals.get(id);
+        const row = expand({...old,...changes,id:id ?? -i-1});
+        row.operation = action || "update";
+        if (compareMap && mapId != null) row.compareMap = () => compareMap(mapId);
+        row.highlights = changedEstateColumns(row,old || {},action ? {added:true} : changes);
+        return row;
+      });
+      table.reset(true);
+      table.render();
+    }
+  };
+}
+
+export function estateDisplayColumns(visible, rows, getHighlights) {
+  const changed = new Set();
+  for (const row of rows) {
+    for (const key of getHighlights(row) || []) changed.add(key);
+  }
+  // Derived owner duplicates the three name fields. ID is internal.
+  const automatic = columns.filter(({ key }) =>
+    !visible.has(key) && changed.has(key) && key !== "owner" && key !== "id");
+  return [...columns.filter(({ key }) => visible.has(key)), ...automatic];
+}
+
+export function createEstateEditor({ preview = false, getSnapshot, getRecords, getRecord, getChanges, getHighlights, isChanged, revertCell, revertAll, previousValue, changeRecord, changeRecords, openRecord }) {
   let query = "", city = "", sort = null, filterColumn = null, activeCell, searchTimer;
   let visibleCount = 0, recordCount = 0, renderedView, rowFrame;
   let visibleColumns = defaultColumns();
@@ -289,10 +334,15 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     updateSearchMode();
     mode.focus();
   };
-  toolbar.append(searchTools, cities, changedLabel, picker);
+  const undoAll = button("Отменить все изменения", async () => {
+    finishCell();
+    if (await revertAll()) draw(true);
+  }, { icon: "undo", className: "editor-quiet editor-revert-all" });
+  toolbar.append(searchTools, cities, changedLabel, picker, undoAll);
+  if (preview) { mode.remove(); changedLabel.remove(); undoAll.remove(); }
   const wrap = el("div", "ds-table-wrap");
   wrap.tabIndex = 0;
-  wrap.setAttribute("aria-label", "Редактируемая таблица усадеб");
+  wrap.setAttribute("aria-label", preview ? "Изменения усадеб из Excel" : "Редактируемая таблица усадеб");
   const table = el("table", "ds-table");
   table.id = "dsTable";
   table.classList.add("editor-virtual-table");
@@ -305,7 +355,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
   const rowTemplate = document.createElement("template");
   const mapIcon = glyph("external").outerHTML;
   body.onclick = event => {
-    const control = event.target.closest(".editor-cell, .editor-map-link");
+    const control = event.target.closest(".editor-cell, .editor-map-link, .editor-revert");
     if (!control) return;
     const cell = control.closest("td");
     const id = Number(cell.parentElement.dataset.recordId);
@@ -314,6 +364,11 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
       return;
     }
     const column = columnsByKey.get(cell.dataset.column);
+    if (control.classList.contains("editor-revert")) {
+      revertCell(id, column.key, fieldsByColumn.get(column.key));
+      draw(true);
+      return;
+    }
     startCell(cell, getRecord(id), column, fieldsByColumn.get(column.key));
   };
   wrap.addEventListener("scroll", scheduleWindow, { passive: true });
@@ -325,10 +380,10 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
   block.append(toolbar, replacePanel, filterBar, facetsPanel, wrap, range);
 
   const selection = records => ({
-    scope: changedOnly.checked ? new Set(records.filter(record => isChanged(record.id)).map(record => record.id)) : null,
+    scope: changedOnly.checked ? new Set(records.filter(record => record.operation === "archive" || isChanged(record.id)).map(record => record.id)) : null,
     query, city, sort, filters, columns,
   });
-  const replaceColumns = columns.filter(column => columnFields(column.key).length === 1);
+  const replaceColumns = columns.filter(column => columnFields(column.key).length === 1 && !jsonRecordFields.includes(column.key));
   const replaceFieldsByColumn = replaceColumns.map(column => [columnFields(column.key)[0], column.label]);
   const textKeys = replaceFieldsByColumn.map(([key]) => key)
     .filter(key => key !== "settlementId" && !numericRecordFields.includes(key) && !jsonRecordFields.includes(key));
@@ -352,6 +407,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     const searchRows = scopePicker.value === "selection" ? rows : records;
     const keys = key ? [key] : textKeys;
     for (const record of searchRows) {
+      if (record.operation === "archive") continue;
       const changes = {};
       for (const key of keys) {
         const before = key === "settlementId" ? String(record.settlement ?? "") : recordFieldText(key, record[key]);
@@ -379,14 +435,6 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     if (key === "settlementId" && !getSnapshot().settlements.some(item =>
       [item.name, item.id].some(name => name.toLocaleLowerCase("ru") === value.trim().toLocaleLowerCase("ru"))))
       return "В поле «Заменить на» укажите название существующего поселения.";
-    if (jsonRecordFields.includes(key)) {
-      try {
-        const parsed = JSON.parse(value.trim() || "{}");
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
-      } catch {
-        return `После замены в поле «${recordFieldLabel(key)}» должен остаться корректный JSON-объект.`;
-      }
-    }
     if (numericRecordFields.includes(key)) {
       const number = EstateTable.number(value);
       const max = key === "lat" ? 90 : key === "lng" ? 180 : Infinity;
@@ -455,7 +503,6 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
           visibleColumns.delete(column.key);
           if (filterColumn === column.key) filterColumn = null;
         }
-        pickerLabel.querySelector("span").textContent = "Атрибуты · " + visibleColumns.size;
         draw(true);
       };
       const label = el("label");
@@ -555,7 +602,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
   function updateFacetPanel() {
     for (const toggle of head.querySelectorAll("[data-filter-column]"))
       toggle.setAttribute("aria-expanded", String(toggle.dataset.filterColumn === filterColumn));
-    const records = filterColumn ? getRecords() : [];
+    const records = filterColumn ? tableRecords() : [];
     renderFacets(records, selection(records));
   }
 
@@ -582,12 +629,13 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
       scheduleWindow();
     } else {
       const record = getRecord(id);
-      const highlights = getHighlights(record, changedOnly.checked);
+      const highlights = getHighlights(record);
       for (const item of row.cells) {
         const key = item.dataset.column;
         item.classList.toggle("is-dirty", highlights?.has(key) || false);
-        if (key !== "map") item.innerHTML = cellContent(record, columnsByKey.get(key));
+        if (key !== "map") item.innerHTML = cellContent(record, columnsByKey.get(key), highlights);
       }
+      markRow(row, record, highlights);
       cell.classList.remove("is-editing");
       renderedRows.get(id).record = record;
       const index = renderedView.rows.findIndex(item => item.id === id);
@@ -608,9 +656,11 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     const inputs = keys.map(key => {
       const label = recordFieldLabel(key);
       const raw = recordFieldText(key, record[key]);
-      const multiline = jsonRecordFields.includes(key) || key === "notes" || key === "source" || raw.length > 130;
+      const multiline = key === "notes" || key === "source" || raw.length > 130;
       const input = key === "settlementId"
         ? selectInput(label, getSnapshot().settlements.map(item => [item.id, item.name]), raw)
+        : key === "nobility" && ["","true","false"].includes(raw)
+          ? selectInput(label, [["","—"],["true","Да"],["false","Нет"]],raw)
         : textInput(label, raw, { tag: multiline ? "textarea" : "input", placeholder: "Введите значение" });
       if (numericRecordFields.includes(key)) input.inputMode = "decimal";
       input.setAttribute("autocomplete", "off");
@@ -619,7 +669,10 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
         changeRecord(id, key, input.value);
         const pending = getChanges(id) || {};
         input.classList.toggle("is-dirty", Object.hasOwn(pending, key));
-        cell.classList.toggle("is-dirty", getHighlights(getRecord(id), changedOnly.checked)?.has(column.key) || false);
+        const current = getRecord(id);
+        const highlights = getHighlights(current);
+        cell.classList.toggle("is-dirty", Boolean(highlights?.has(column.key)));
+        markRow(cell.parentElement, current, highlights);
       };
       group.append(keys.length > 1 ? field(label, input) : input);
       return input;
@@ -652,18 +705,32 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
       highlights?.has(column.key) && "is-dirty"].filter(Boolean).join(" ");
   }
 
-  function cellContent(record, column) {
+  function cellContent(record, column, highlights) {
+    const marked = highlights?.has(column.key);
+    if (preview || record.operation === "archive") {
+      const old = marked && record.operation === "update" ? previousValue(record.id,column.key) : undefined;
+      const value = escapeHtml(cellText(record,column));
+      const hint = old === undefined ? value : "Было: " + escapeHtml(old) + " → " + value;
+      return '<span class="editor-grid-text" title="' + hint + '">' + (old === undefined ? "" : '<del>' + escapeHtml(old) + '</del><br>') + value + '</span>';
+    }
+    const previous = marked ? previousValue(record.id, column.key) : undefined;
+    const hint = previous === undefined ? "" : escapeHtml("Вернуть значение: " + (previous || "пусто"));
+    const undo = hint ? '<button type="button" class="editor-revert" title="' + hint + '" aria-label="' + hint + '">×</button>' : "";
     const text = escapeHtml(cellText(record, column));
-    if (!fieldsByColumn.get(column.key).length) return `<span class="editor-grid-text">${text}</span>`;
+    if (!fieldsByColumn.get(column.key).length) return `<span class="editor-grid-text">${text}</span>${undo}`;
     return `<button type="button" class="editor-button editor-cell"
-      aria-label="${escapeHtml(column.label)}, ${text}. Изменить"><span>${text}</span></button>`;
+      aria-label="${escapeHtml(column.label)}, ${text}. Изменить"><span>${text}</span></button>${undo}`;
   }
 
+  function tableRecords() {
+    const active = getRecords();
+    return !preview && changedOnly.checked ? active.concat(getSnapshot().removedRecords || []) : active;
+  }
   function draw(keepRowPosition = false) {
     clearTimeout(searchTimer);
     finishCell();
-    const records = getRecords();
-    const enabled = new Set([...getSnapshot().site.tableFilters, ...extraByKey.keys(), sourceRowColumn.key]);
+    const records = tableRecords();
+    const enabled = new Set(getSnapshot().site.tableFilters);
     for (const key of filters.keys()) if (!enabled.has(key)) filters.delete(key);
     if (filterColumn && !enabled.has(filterColumn)) filterColumn = null;
     const state = selection(records);
@@ -684,10 +751,18 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     filterBar.hidden = !filters.size;
     head.replaceChildren();
     const header = head.insertRow();
-    for (const column of columns.filter(column => visibleColumns.has(column.key))) {
+    const shown = estateDisplayColumns(visibleColumns, rows, getHighlights);
+    const extra = shown.length - visibleColumns.size;
+    pickerLabel.querySelector("span").textContent = "Атрибуты · " + visibleColumns.size + (extra ? " + " + extra : "");
+    pickerLabel.title = extra ? "Справа временно показаны изменённые атрибуты" : "";
+    for (const column of shown) {
       const { key, label } = column;
       const th = el("th");
       th.dataset.column = key;
+      if (!visibleColumns.has(key)) {
+        th.classList.add("editor-auto-column");
+        th.title = "Атрибут показан временно из-за изменений";
+      }
       th.scope = "col";
       const direction = sort?.key === key ? sort.direction : null;
       th.setAttribute("aria-sort", direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none");
@@ -714,15 +789,15 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
       th.append(group);
       header.append(th);
     }
-    const mapHeading = el("th", "", "Карта");
+    const mapHeading = el("th", "", preview ? "Действие" : "Карта");
     mapHeading.scope = "col";
     header.append(mapHeading);
-    renderRows(rows, keepRowPosition);
+    renderRows(rows, shown, keepRowPosition);
   }
 
   function emptyRows() {
     const message = recordCount ? "По этим условиям ничего не найдено." : "В таблице пока нет усадеб.";
-    return `<tr><td colspan="${visibleColumns.size + 1}" class="table-empty">${message}</td></tr>`;
+    return `<tr><td colspan="${renderedView.shown.length + 1}" class="table-empty">${message}</td></tr>`;
   }
 
   function updateRowCount() {
@@ -730,14 +805,38 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
       : `Найдено: ${formatNumber(visibleCount)} из ${formatNumber(recordCount)}`;
   }
 
+  function markRow(row, record, highlights) {
+    const operation = record.operation || (highlights?.has("added") ? "create" : highlights?.size ? "update" : "");
+    const number = row.querySelector('[data-column="num"]');
+    const badge = number.querySelector(".row-operation");
+    if (!operation) {
+      delete row.dataset.operation;
+      badge?.remove();
+    } else {
+      row.dataset.operation = operation;
+      const label = {create:"Новая", archive:"В архив", update:"Изменена"}[operation];
+      if (!badge) number.prepend(el("small", "row-operation", label));
+      else badge.textContent = label;
+    }
+    return operation;
+  }
+
   function createRow(record) {
-    const highlights = getHighlights(record, renderedView.includePublished);
-    const cells = renderedView.shown.map(column => `<td data-column="${column.key}" class="${cellClasses(column, highlights)}">${cellContent(record, column)}</td>`).join("");
+    const highlights = record.operation === "archive" ? null : getHighlights(record);
+    const cells = renderedView.shown.map(column => `<td data-column="${column.key}" class="${cellClasses(column, highlights)}">${cellContent(record, column, highlights)}</td>`).join("");
     const mapLabel = escapeHtml(`Усадьба № ${record.num} на карте`);
     rowTemplate.innerHTML = `<tr data-record-id="${Number(record.id)}">${cells}<td data-column="map" class="${highlights?.has("map") ? "is-dirty" : ""}">
       <button type="button" class="editor-button editor-icon-button editor-quiet editor-map-link"
         aria-label="${mapLabel}" title="${mapLabel}">${mapIcon}</button></td></tr>`;
-    return rowTemplate.content.firstElementChild;
+    const element = rowTemplate.content.firstElementChild;
+    const operation = markRow(element, record, highlights);
+    if (operation) {
+      if (record.compareMap)
+        element.lastElementChild.replaceChildren(button("На карте",record.compareMap,{className:"editor-quiet"}));
+      else if (preview || operation === "archive")
+        element.lastElementChild.textContent = {create:"Добавить",archive:"Удалить",update:"Изменить"}[operation];
+    }
+    return element;
   }
 
   function spacerRow() {
@@ -820,13 +919,11 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     (event.shiftKey ? targets?.[targets.length - 1] : targets?.[0])?.focus();
   }
 
-  function renderRows(rows, keepRowPosition) {
+  function renderRows(rows, shown, keepRowPosition) {
     const previousTop = wrap.scrollTop, left = wrap.scrollLeft;
-    const shown = columns.filter(column => visibleColumns.has(column.key));
-    const includePublished = changedOnly.checked;
     const sameColumns = renderedView && renderedView.shown.length === shown.length &&
       renderedView.shown.every((column, index) => column === shown[index]);
-    if (!sameColumns || renderedView.includePublished !== includePublished) {
+    if (!sameColumns) {
       const widths = [...shown.map(column => columnWidths[column.key] ?? 132), columnWidths.map];
       colgroup.replaceChildren(...widths.map(width => {
         const col = el("col");
@@ -840,7 +937,7 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     }
     const top = keepRowPosition
       ? Math.min(previousTop, Math.max(0, rows.length * rowHeight + head.offsetHeight - wrap.clientHeight)) : 0;
-    renderedView = { rows, shown, includePublished };
+    renderedView = { rows, shown };
     visibleCount = rows.length;
     updateRowCount();
     renderWindow(top);
@@ -852,13 +949,13 @@ export function createEstateEditor({ getSnapshot, getRecords, getRecord, getChan
     block,
     finishCell,
     render() { updateToolbar(); draw(true); },
-    reset() {
+    reset(onlyChanges = false) {
       finishCell();
       clearTimeout(searchTimer);
       query = city = "";
       find.value = "";
       sort = filterColumn = null;
-      changedOnly.checked = false;
+      changedOnly.checked = onlyChanges;
       filters.clear();
       visibleColumns = defaultColumns();
       picker.open = false;

@@ -800,7 +800,7 @@
     },
     {
       "key": "soslovie",
-      "title": "Сословно-профессиональная группа",
+      "title": "Сословно-профессиональная принадлежность",
       "sort": "alpha",
       "limit": 5,
       "hiddenValues": []
@@ -813,14 +813,14 @@
     },
     {
       "key": "buildingType",
-      "title": "Тип постройки",
+      "title": "Усадебные постройки, назначение участка",
       "sort": "alpha",
       "limit": 4,
       "hiddenValues": []
     },
     {
       "key": "familyStatus",
-      "title": "Семейное положение",
+      "title": "Семейное положение (для женщин)",
       "sort": "alpha",
       "inline": true,
       "limit": 3,
@@ -828,7 +828,7 @@
     },
     {
       "key": "serviceType",
-      "title": "Род службы",
+      "title": "Принадлежность к службе (для мужчин)",
       "inline": true,
       "hiddenValues": []
     },

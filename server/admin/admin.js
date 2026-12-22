@@ -1,7 +1,8 @@
+import { createTools, planControls, bindQuickMenu, shiftBounds } from "./editor-tools.js?v=studio-7";
 import { fileKind, ignoredReason } from "./import-policy.js";
-import { createSiteEditor } from "./site-editor.js?v=theme-3";
-import { createEstatePreview } from "./editor-table.js?v=theme-3";
-import { escapeHtml as esc } from "./editor-dom.js?v=theme-3";
+import { createSiteEditor } from "./site-editor.js?v=studio-6";
+import { createEstatePreview, createImportTable } from "./editor-table.js?v=studio-6";
+import { escapeHtml as esc } from "./editor-dom.js?v=studio-6";
 ("use strict");
 const $ = (id) => document.getElementById(id);
 const HISTORY_ICON = '<svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#history" width="100%" height="100%"></use></svg>';
@@ -113,7 +114,9 @@ confirmDialog.querySelectorAll("[data-dialog-cancel]").forEach((button) => {
   button.onclick = () => confirmDialog.close("cancel");
 });
 
-async function confirmAction(title, text, label = "Продолжить", note = false) {
+async function confirmAction(title, text, label = "Продолжить", note = false, discard = false) {
+  confirmDialog.classList.toggle("discard-card",discard);
+  $("dialogCancel").textContent = discard ? "Продолжить работу" : "Отмена";
   $("dialogTitle").textContent = title;
   $("dialogText").textContent = text;
   $("dialogAccept").textContent = label;
@@ -121,6 +124,7 @@ async function confirmAction(title, text, label = "Продолжить", note =
   $("releaseNote").value = "";
   confirmDialog.returnValue = "";
   confirmDialog.showModal();
+  if (discard) $("dialogCancel").focus();
   if (note) $("releaseNote").focus();
   return new Promise((resolve) =>
     confirmDialog.addEventListener(
@@ -130,18 +134,18 @@ async function confirmAction(title, text, label = "Продолжить", note =
     ),
   );
 }
-function canLeave() {
+function confirmDiscard(text) {
+  return confirmAction("Отменить правки?", text, "Отменить правки", false, true);
+}
+async function canLeave() {
   if (!dirty) return true;
-  if (
-    !confirm("Есть несохранённые изменения. Закрыть карточку без сохранения?")
-  )
-    return false;
+  if (!await confirmDiscard("Изменения в открытой карточке не сохранены. Если продолжить, они будут потеряны.")) return false;
   dirty = false;
   return true;
 }
-function setView(name) {
-  if (view === "editor" && name !== view && !siteEditor.canLeave()) return false;
-  if (!canLeave()) return false;
+async function setView(name) {
+  if (view === "editor" && name !== view && !await siteEditor.canLeave()) return false;
+  if (name !== view && dirty && !await canLeave()) return false;
   const menu = $("mobileMenu");
   if ($("workspaceNav").classList.contains("expanded")) {
     $("workspaceNav").classList.remove("expanded");
@@ -152,10 +156,11 @@ function setView(name) {
     if (!editorRequest) showEditor();
     return true;
   }
+  if (view === "map" && name !== "map" && (editing || overlayDraft)) closeInspector();
   if (view === "editor") siteEditor.leave();
   view = name;
   $("publishButton").hidden = name === "import";
-  for (const n of ["map", "import", "layers", "history", "editor"])
+  for (const n of ["map", "import", "layers", "history", "editor", "archive"])
     $(n + "View").hidden = n !== name;
   document
     .querySelectorAll("nav [data-view]")
@@ -165,6 +170,7 @@ function setView(name) {
     import: "Загрузить данные",
     layers: "Старые карты",
     history: "История публикаций",
+    archive: "Архив",
     editor: "Редактор данных",
   }[name];
   if (name === "editor") showEditor();
@@ -228,28 +234,13 @@ function renderAttention() {
   const panel = $("attentionPanel");
   panel.hidden = !issuesOnly;
   if (!issuesOnly) return;
-  panel.innerHTML =
-    '<h3>Требует внимания</h3><p class="muted small-text">Данные уже добавлены. Откройте нужную усадьбу и исправьте сведения в карточке.</p>' +
-      data.records
-        .filter(needsAttention)
-        .map(
-          (r) =>
-            `<button class="attention-record" data-attention-record="${r.id}"><strong>Усадьба ${esc(r.num)}</strong><span>${esc(r.issues?.map((i) => i.message).join(" ") || "Укажите положение или нарисуйте контур на карте.")}</span><b>Открыть →</b></button>`,
-        )
-        .join("") +
-      (data.warnings || [])
-        .map(
-          (w) =>
-            `<div class="attention-warning"><p>${esc(w.message)}</p><button class="text-button" data-resolve-warning="${w.id}">Отметить проверенным</button></div>`,
-        )
-        .join("") || "<p>Все данные проверены.</p>";
+  const missing = data.records.filter(r => !hasLocation(r)).length;
+  const issues = data.records.filter(r => r.issues?.length).length;
+  panel.innerHTML = '<strong>Без места на карте: ' + missing + ' · С замечаниями: ' + issues + '</strong>' +
+    (data.warnings || []).map(w => '<div class="attention-warning"><p>' + esc(w.message) +
+      '</p><button class="text-button" data-resolve-warning="' + w.id + '">Отметить проверенным</button></div>').join("");
 }
 $("attentionPanel").onclick = action(async (event) => {
-  const record = event.target.closest("[data-attention-record]");
-  if (record) {
-    openRecord(Number(record.dataset.attentionRecord));
-    return;
-  }
   const warning = event.target.closest("[data-resolve-warning]");
   if (warning) {
     await api("/warnings/" + warning.dataset.resolveWarning, {
@@ -259,40 +250,67 @@ $("attentionPanel").onclick = action(async (event) => {
     await refresh();
   }
 });
+const searchText = value => String(value ?? "").toLowerCase().replace(/ё/g, "е").trim();
+const searchIndex = new WeakMap();
 function filtered() {
-  const q = $("search").value.toLocaleLowerCase("ru").trim(),
-    sid = $("settlement").value;
-  return data.records.filter(
-    (r) =>
-      (!sid || r.settlementId === sid) &&
-      (!issuesOnly || needsAttention(r)) &&
-      (!q ||
-        [r.num, r.surname, r.name, r.patronymic, r.street].some((v) =>
-          String(v || "")
-            .toLocaleLowerCase("ru")
-            .includes(q),
-        )),
-  );
+  const terms = searchText($("search").value).replace(/№\s+/g,"№").split(/\s+/).filter(Boolean);
+  const city = $("settlement").value;
+  return data.records.filter(record => {
+    if ((city && record.settlementId !== city) || (issuesOnly && !needsAttention(record))) return false;
+    if (!terms.length) return true;
+    if (!searchIndex.has(record)) {
+      searchIndex.set(record, searchText([record.num,record.surname,record.name,record.patronymic,
+        record.street,record.soslovie,record.buildingType,record.source,record.notes].join(" ")));
+    }
+    return terms.every(term => term.startsWith("№") ? searchText(record.num) === term.slice(1) : searchIndex.get(record).includes(term));
+  });
 }
+let listRows = [], listOffset = 0;
+const mapFeatures = new WeakMap();
+function appendRecords() {
+  const list = $("recordList");
+  const next = listRows.slice(listOffset, listOffset + 100);
+  if (!next.length) return;
+  listOffset += next.length;
+  list.insertAdjacentHTML("beforeend", next.map(r => {
+    const owner = [r.surname, r.name, r.patronymic].filter(Boolean).join(" ");
+    const city = data.settlements.find(s => s.id === r.settlementId)?.name;
+    const hint = issuesOnly
+      ? r.issues?.map(issue=>issue.message).join(" ") || "Укажите место на карте"
+      : r.soslovie || "";
+    return '<button class="record-item ' + (r.id === selected ? "active" : "") + '" data-record="' + r.id +
+      '"><span class="estate-number">' + esc(r.num) + '</span><span><strong>' +
+      esc(owner || "Владелец не указан") + '</strong><small>' + esc([city,r.street].filter(Boolean).join(" · ")) +
+      '<br>' + esc(hint) + '</small></span>' + (needsAttention(r) ? '<span class="issue-dot" title="Требует проверки">!</span>' : "") + '</button>';
+  }).join(""));
+}
+$("recordList").addEventListener("scroll", event => {
+  const list=event.currentTarget;
+  if(list.scrollTop+list.clientHeight+350 >= list.scrollHeight) appendRecords();
+}, {passive:true});
+let lastListMode;
 function renderRecords() {
   if (!data) return;
-  const rows = filtered();
+  clearTimeout(searchDelay);
+  const rows = filtered(), list = $("recordList");
   $("listCount").textContent = rows.length;
-  $("recordList").innerHTML = rows.length
-    ? rows
-        .map(
-          (r) =>
-            `<button class="record-item ${r.id === selected ? "active" : ""}" data-record="${r.id}"><span class="estate-number">${esc(r.num)}</span><span><strong>${esc([r.surname, r.name].filter(Boolean).join(" ") || "Владелец не указан")}</strong><small>${esc(r.street || data.settlements.find((s) => s.id === r.settlementId)?.name || "")}<br>${esc(r.soslovie || "Сведения не указаны")}</small></span>${needsAttention(r) ? '<span class="issue-dot" title="Требует проверки">!</span>' : ""}</button>`,
-        )
-        .join("")
-    : '<div class="empty-list">' +
-      (data.records.length
-        ? "По вашему запросу ничего не найдено."
-        : "В коллекции пока нет усадеб.<br>Загрузите первый набор файлов.") +
-      "</div>";
-  estates.setFeatures(
-    rows.filter(hasLocation).map((r) => feature(r, recordGeometry(r))),
-  );
+  if (lastListMode !== issuesOnly || listRows.length !== rows.length || rows.some((r,i) => listRows[i] !== r) || !rows.length) {
+    listRows = rows;
+    lastListMode = issuesOnly;
+    listOffset = 0;
+    list.replaceChildren();
+    list.scrollTop = 0;
+    appendRecords();
+    if (!rows.length) list.innerHTML = '<div class="empty-list">' +
+      (data.records.length ? "По вашему запросу ничего не найдено." : "В коллекции пока нет усадеб.") + "</div>";
+  } else {
+    list.querySelector(".active")?.classList.remove("active");
+    list.querySelector('[data-record="' + selected + '"]')?.classList.add("active");
+  }
+  estates.setFeatures(rows.filter(hasLocation).map(r => {
+    if (!mapFeatures.has(r)) mapFeatures.set(r, { ...feature(r, recordGeometry(r)), cacheGeometry: true });
+    return mapFeatures.get(r);
+  }));
   estates.setSelected(selected);
   $("issuesFilter").classList.toggle("active", issuesOnly);
   renderAttention();
@@ -316,7 +334,7 @@ function renderHistoricalFeatures() {
 function renderPlans() {
   planLayers.forEach((l) => map.removeLayer(l));
   planLayers = data.overlays
-    .filter((o) => o.visible)
+    .filter((o) => o.visible && o.id !== overlayDraft?.id)
     .map(
       (o) =>
         new Kartograf.ImageOverlay(planImageUrl(o.fileUrl), o.bounds, {
@@ -399,6 +417,7 @@ async function replacePlanImage(fileUrl, copy = false) {
             body: JSON.stringify({ fileUrl }),
           })
         ).fileUrl;
+      planSession.remember();
       overlayDraft.fileUrl = fileUrl;
       dirty = true;
       $("downloadOverlayImage").href = imageDownloadUrl(overlayDraft);
@@ -444,21 +463,28 @@ $("replacementInput").onchange = action(async (e) => {
   }
 });
 function renderLayers() {
-  $("layerGrid").innerHTML = data.overlays.length
-    ? data.overlays
+  const term = $("planSearch").value.trim().toLowerCase();
+  const mode = $("planFilter").value;
+  const plans = data.overlays.filter(o => {
+    const city = data.settlements.find(s=>s.id===o.settlementId)?.name || "Общая карта";
+    return (!mode || Boolean(o.visible) === (mode === "yes")) && (o.name+" "+city).toLowerCase().includes(term);
+  });
+  $("planCount").textContent = "Планов: " + plans.length + " из " + data.overlays.length;
+  $("layerGrid").innerHTML = plans.length
+    ? plans
         .map(
           (o) =>
-            `<article class="layer-card"><div class="layer-thumbnail"><img src="${esc(planImageUrl(o.fileUrl))}" alt="${esc(o.name)}" loading="lazy"></div><div class="layer-card-body"><h3>${esc(o.name)}</h3><p>${esc(data.settlements.find((s) => s.id === o.settlementId)?.name || "Общая карта")} · Прозрачность ${Math.round(o.opacity * 100)}%</p><div class="layer-buttons"><label><input data-layer-toggle="${o.id}" type="checkbox" ${o.visible ? "checked" : ""}> На сайте</label><button class="secondary" data-layer="${o.id}">Разместить и настроить ↗</button></div></div></article>`,
+            `<article class="layer-card"><button class="layer-thumbnail" data-layer="${o.id}" aria-label="Настроить план ${esc(o.name)}"><img src="${esc(planImageUrl(o.fileUrl))}" alt="${esc(o.name)}" loading="lazy"></button><div class="layer-card-body"><h3>${esc(o.name)}</h3><p>${esc(data.settlements.find((s) => s.id === o.settlementId)?.name || "Общая карта")} · Непрозрачность ${Math.round(o.opacity * 100)}%</p><div class="layer-buttons"><label><input data-layer-toggle="${o.id}" type="checkbox" ${o.visible ? "checked" : ""}> Показывать</label><button class="secondary" data-layer="${o.id}">Настроить ↗</button></div><div class="plan-links"><a href="${esc(imageDownloadUrl(o))}" download>Скачать PNG</a><button data-archive-plan="${o.id}">В архив</button></div></div></article>`,
         )
         .join("")
-    : '<div class="empty-list">Старых карт пока нет.<br>Загрузите GeoTIFF вместе с папкой или добавьте изображение.</div>';
+    : data.overlays.length ? '<div class="empty-list">Нет подходящих планов</div>' : '<div class="empty-list">Старых карт пока нет.<br>Загрузите GeoTIFF вместе с папкой или добавьте изображение.</div>';
 }
 function renderHistory() {
   $("releaseList").innerHTML =
     data.releases
       .map(
         (r, i) =>
-          `<article class="release-card"><span class="release-icon" aria-hidden="true">${HISTORY_ICON}</span><div><h3>${esc(r.note || "Публикация карты")} ${i === 0 ? '<span class="badge">На сайте</span>' : ""}</h3><p>Версия №${r.id} · ${esc(new Date(r.createdAt.replace(" ", "T") + "Z").toLocaleString("ru-RU"))}</p></div><button class="secondary" data-restore="${r.id}">Восстановить</button></article>`,
+          `<article class="release-card"><span class="release-icon" aria-hidden="true">${HISTORY_ICON}</span><div><h3>${esc(r.note || "Публикация карты")} ${i === 0 ? '<span class="badge">На сайте</span>' : ""}</h3><p>Версия №${r.id} · ${esc(new Date(r.createdAt.replace(" ", "T") + "Z").toLocaleString("ru-RU"))}</p></div><button class="secondary" data-compare="${r.id}">Сравнить с черновиком</button><button class="text-button" data-restore="${r.id}">В черновик</button></article>`,
       )
       .join("") ||
     '<div class="empty-list">Здесь появится первая опубликованная версия.</div>';
@@ -476,6 +502,8 @@ function renderActiveView() {
     }
   } else if (view === "layers") {
     renderLayers();
+  } else if (view === "archive") {
+    studio.archive();
   } else if (view === "history") {
     renderHistory();
   }
@@ -489,12 +517,21 @@ function getEditorSnapshot() {
   }
   return editorRequest;
 }
+let reviewRequested = false;
+async function reviewData() {
+  if (view === "editor") return siteEditor.showChanges();
+  reviewRequested = true;
+  if (!await setView("editor")) reviewRequested = false;
+}
+$("reviewData").onclick = reviewData;
 async function showEditor({ preserveView = false } = {}) {
+  const changesOnly = reviewRequested;
+  reviewRequested = false;
   siteEditor.waitForData();
   const request = getEditorSnapshot();
   try {
     const snapshot = await request;
-    if (view === "editor" && editorRequest === request) siteEditor.load(snapshot, { preserveView });
+    if (view === "editor" && editorRequest === request) siteEditor.load(snapshot, { preserveView, changesOnly });
   } catch (error) {
     if (view === "editor" && !editorRequest) siteEditor.waitForData(error.message);
   }
@@ -525,7 +562,7 @@ async function refresh({ fitMap = false, refreshEditor = true } = {}) {
       .map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`)
       .join("");
   $("settlement").value = sid;
-  $("emptyMap").hidden = !!data.records.length;
+  $("emptyMap").hidden = !!data.records.length || !!data.overlays.length;
   $("footerVersion").textContent = data.releases[0]
     ? "Опубликована версия №" + data.releases[0].id
     : "Ещё не опубликовано";
@@ -544,6 +581,7 @@ async function boot() {
       .find((c) => c.startsWith("gis_csrf="))
       ?.split("=")[1] || "";
   $("login").hidden = true;
+  $("app").style.visibility = "hidden";
   $("app").hidden = false;
   if (!map) {
     map = createMap("adminMap");
@@ -552,8 +590,20 @@ async function boot() {
       selectedColor: "#315d42",
     });
     map.addLayer(estates);
+    bindQuickMenu({map, estates, toast, openRecord, getData:()=>data, enabled:()=>!tool && !overlayDraft,
+      async addAt(point) {
+        if (!data.settlements.length) return $("newRecord").click();
+        if (dirty && !await canLeave()) return;
+        openRecord(null);
+        startTool("point");
+        mapClick(point);
+        $("recordForm").elements.num.focus();
+      },
+      similar: record => openRecord(null,record),
+      archive: archiveEstate
+    });
     estates.on("click", (e) => {
-      if (!tool) openRecord(e.feature.data.id);
+      if (!tool && !overlayDraft) openRecord(e.feature.data.id);
     });
     map.on("click", (e) => mapClick(e.latlng));
     map.on("move zoom", positionVertices);
@@ -565,11 +615,15 @@ async function boot() {
       positionVertices();
     }).observe($("adminMap"));
   }
-  await refresh({ fitMap: true });
-  await resumeImport();
+  try {
+    await refresh({ fitMap: true });
+    await resumeImport();
+  } finally {
+    $("app").style.visibility = "";
+  }
 }
 function field(k, label, value = "", opts = {}) {
-  return `<label>${label}${
+  return `<label>${EstateTable.labels.get(k) || label}${
     opts.options
       ? `<input name="${k}" value="${esc(value)}" list="values-${k}"><datalist id="values-${k}">${[
           ...new Set(data.records.map((r) => r[k]).filter(Boolean)),
@@ -580,27 +634,49 @@ function field(k, label, value = "", opts = {}) {
       : `<input name="${k}" value="${esc(value)}" ${opts.type ? `type="${opts.type}" step="any"` : ""}>`
   }</label>`;
 }
-function closeInspector() {
-  if (!canLeave()) return;
+let planSession;
+function endPlan() {
+  planSession?.dispose();
+  planSession = null;
+  overlayDraft = null;
+  if (overlayPreview) { map.removeLayer(overlayPreview); overlayPreview = null; renderPlans(); }
+}
+async function closeInspector() {
+  if (dirty && !await canLeave()) return;
   selected = null;
   editing = null;
-  overlayDraft = null;
+  endPlan();
   stopTool();
-  if (overlayPreview) {
-    map.removeLayer(overlayPreview);
-    overlayPreview = null;
-  }
   $("inspector").hidden = true;
+  $("emptyMap").hidden = !!data.records.length || !!data.overlays.length;
   renderRecords();
   map.invalidateSize();
 }
-function openRecord(id) {
-  if (!canLeave()) return;
+function attributeInputs(r) {
+  function input(key) {
+    const value = EstateTable.nestedValue(r,key);
+    if (key === "nobility" && ["",true,false,"true","false"].includes(value)) {
+      return '<label>Дворянское достоинство<select name="nobility">' +
+        [["","—"],["true","Да"],["false","Нет"]].map(([v,label])=>
+          `<option value="${v}" ${String(value)===v?"selected":""}>${label}</option>`).join("") + "</select></label>";
+    }
+    return field(key, EstateTable.labels.get(key), value);
+  }
+  return [
+    ["Супруг",["spouseSurname","spouseName","spousePatronymic"]],
+    ["Дворянство и служба",["nobility","rankClass","serviceStatus","awards"]],
+    ["Институция",["institutionType","institutionName"]],
+    ["Площадь в аршинах и четвертях",["arshin","quarter"]],
+  ].map(([title,keys])=>`<details><summary>${title}</summary><div>${keys.map(input).join("")}</div></details>`).join("");
+}
+async function openRecord(id, template = null) {
+  if (dirty && !await canLeave()) return;
   const r = id
     ? data.records.find((r) => r.id === id)
     : {
         num: "",
-        settlementId: $("settlement").value || data.settlements[0]?.id,
+        settlementId: template?.settlementId || $("settlement").value || data.settlements[0]?.id,
+        street: template?.street, buildingType: template?.buildingType, source: template?.source,
         extra: {},
       };
   if (!r) return;
@@ -609,11 +685,7 @@ function openRecord(id) {
     $("settlement").value = "";
     issuesOnly = false;
   }
-  overlayDraft = null;
-  if (overlayPreview) {
-    map.removeLayer(overlayPreview);
-    overlayPreview = null;
-  }
+  endPlan();
   stopTool();
   selected = r.id || null;
   editing = {
@@ -628,19 +700,28 @@ function openRecord(id) {
     `<label>Поселение<select name="settlementId">${data.settlements.map((s) => `<option value="${s.id}" ${s.id === r.settlementId ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>`;
   $("inspector").innerHTML =
     `<div class="inspector-head"><div><p class="eyebrow">${r.id ? "ИСТОРИЯ МЕСТА" : "НОВАЯ ИСТОРИЯ"}</p><h2>Усадьба ${esc(r.num || "")}</h2></div><button class="close-button" id="closeInspector" aria-label="Закрыть карточку">×</button></div><form id="recordForm" class="record-form">${r.issues?.length ? `<section id="recordIssues" class="record-issues"><h3>Требует внимания</h3>${r.issues.map((i) => `<p>${esc(i.message)}</p>`).join("")}<button type="button" id="acknowledgeIssues" class="text-button">Отметить сведения проверенными</button></section>` : ""}<div class="two-fields">${basics}</div>${field("surname", "Фамилия владельца", r.surname)}<div class="two-fields">${field("name", "Имя", r.name)}${field("patronymic", "Отчество", r.patronymic)}</div>${field("street", "Улица / район", r.street, { options: true })}<div class="two-fields">${field("buildingType", "Постройка", r.buildingType, { options: true })}${field("area_sazh", "Площадь, саж²", r.area_sazh, { type: "number" })}</div>${field("soslovie", "Сословно-профессиональная группа", r.soslovie, { options: true })}<label>Положение на карте</label><p id="positionNote" class="position-note">${editing.geometry ? "Контур связан с записью." : r.lat != null ? "Указана точка на карте." : "Место пока не указано."}</p><div class="position-actions"><button type="button" class="secondary" id="pickPoint">⌖ Указать место</button><button type="button" class="secondary" id="drawPlot">⬡ Нарисовать контур</button>${editing.geometry ? '<button type="button" class="secondary" id="editPlot">Изменить вершины</button>' : ""}</div><details><summary>Семья и служба</summary><div>${field("sex", "Пол", r.sex, { options: true })}${field("familyStatus", "Семейное положение", r.familyStatus, { options: true })}${field("serviceType", "Род службы", r.serviceType, { options: true })}${field("rank", "Чин", r.rank, { options: true })}${field("position", "Должность / род занятий", r.position, { options: true })}${field("servicePlace", "Место службы", r.servicePlace, { options: true })}${field("registrationPlace", "Место приписки", r.registrationPlace, { options: true })}</div></details><details open><summary>Источники и примечания</summary><div>${field("source", "Архивный источник", r.source)}${field("scanUrl", "Ссылка на скан", r.scanUrl)}${/^https?:\/\//.test(r.scanUrl || "") ? `<a class="source-link" href="${esc(r.scanUrl)}" target="_blank" rel="noopener">Открыть скан источника ↗</a>` : ""}<label>Примечание<textarea name="notes" rows="3">${esc(r.notes)}</textarea></label></div></details>${
-      Object.keys(r.extra || {}).length
-        ? "<details><summary>Дополнительные сведения из таблицы</summary><div>" +
-          Object.entries(r.extra)
-            .map(([k, v], i) => field("extra-" + i, esc(k), v))
-            .join("") +
-          "</div></details>"
-        : ""
+      attributeInputs(r)
     }</form><div class="form-actions"><button id="saveRecord" class="primary">Сохранить изменения</button>${r.id ? '<button id="archiveRecord" class="text-button">Убрать усадьбу в архив</button>' : ""}</div>`;
   $("closeInspector").onclick = closeInspector;
-  $("recordForm").oninput = () => (dirty = true);
+  $("recordForm").oninput = () => { dirty = formChanged = true; };
+  $("recordForm").elements.num.required = true;
+  if (template) {
+    dirty = true;
+    $("recordForm").elements.num.focus();
+    toast("Перенесены поселение, улица, постройка и источник. Укажите новый номер.");
+  }
+  if (r.id) {
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "secondary";
+    copy.textContent = "Создать похожую усадьбу";
+    copy.onclick = () => openRecord(null, r);
+    $("recordForm").append(copy);
+  }
   if ($("acknowledgeIssues"))
     $("acknowledgeIssues").onclick = () => {
       editing.issues = [];
+      formChanged = true;
       dirty = true;
       $("recordIssues").innerHTML =
         "<p>Сведения отмечены проверенными. Сохраните карточку.</p>";
@@ -650,27 +731,14 @@ function openRecord(id) {
     $("saveRecord").click();
   };
   $("saveRecord").onclick = action(saveEditing);
+  if (editing.geometry) $("pickPoint").textContent = "Переместить контур";
   $("pickPoint").onclick = () => startTool("point");
   $("drawPlot").onclick = () => startTool("draw");
   if ($("editPlot")) $("editPlot").onclick = () => startTool("vertices");
-  if ($("archiveRecord"))
-    $("archiveRecord").onclick = action(async () => {
-      if (
-        !(await confirmAction(
-          "Убрать усадьбу?",
-          "Она исчезнет из рабочей карты. На сайте изменение появится после публикации.",
-          "Убрать",
-        ))
-      )
-        return;
-      await api("/records/" + r.id, { method: "DELETE" });
-      dirty = false;
-      closeInspector();
-      await refresh();
-      toast("Усадьба убрана из рабочей карты.");
-    });
+  if ($("archiveRecord")) $("archiveRecord").onclick = action(() => archiveEstate(r));
   requestAnimationFrame(() => {
     map.invalidateSize();
+    if (!editing) return;
     const g = editing.geometry;
     if (g)
       map.fitBounds(bounds(g), {
@@ -681,15 +749,29 @@ function openRecord(id) {
     else if (r.lat != null) map.flyTo([r.lat, r.lng], 17);
   });
 }
+async function archiveEstate(r) {
+  if (selected !== r.id && dirty) return toast("Сначала сохраните или закройте открытую карточку.", true);
+  if (!await confirmAction("Убрать усадьбу № " + r.num + " в архив?",
+    [r.surname,r.name,r.patronymic].filter(Boolean).join(" ") + " Карточку можно восстановить в архиве." +
+      (dirty ? " Несохранённые правки будут потеряны." : ""), "В архив")) return;
+  await api("/records/" + r.id, { method: "DELETE" });
+  if (selected === r.id) { dirty = false; closeInspector(); }
+  await refresh();
+  toast("Карточка перемещена в архив.");
+}
 async function saveEditing() {
   if (tool === "draw") throw new Error("Сначала завершите контур.");
   const f = Object.fromEntries(new FormData($("recordForm")));
   for (const k of ["area_sazh"]) f[k] = f[k] === "" ? null : Number(f[k]);
   const extra = { ...editing.extra };
-  Object.keys(extra).forEach((k, i) => {
-    extra[k] = f["extra-" + i];
-    delete f["extra-" + i];
-  });
+  for (const [key,label] of Object.entries(EstateTable.legacy)) {
+    const value = f[key];
+    delete f[key];
+    if (value == null || String(EstateTable.nestedValue(editing,key)) === value) continue;
+    const stored = Object.keys(extra).find(k=>EstateTable.headerKey(k) === EstateTable.headerKey(label)) || label;
+    extra[stored] = key === "nobility" && ["true","false"].includes(value) ? value === "true" : value;
+  }
+  if (!f.num.trim()) { $("recordForm").elements.num.focus(); throw new Error("Укажите номер усадьбы."); }
   const result = await api("/records" + (editing.id ? "/" + editing.id : ""), {
     method: editing.id ? "PATCH" : "POST",
     body: JSON.stringify({
@@ -712,7 +794,10 @@ function hint(text, buttons = "") {
     "<span>" + text + "</span><div>" + buttons + "</div>";
   $("mapHint").hidden = false;
 }
+let vertexHistory = [], startShape, wasDirty, formChanged;
 function stopTool() {
+  vertexHistory = [];
+  startShape = null;
   tool = null;
   drawPoints = [];
   if (vertices) vertices.innerHTML = "";
@@ -721,6 +806,8 @@ function stopTool() {
   if (estates) estates.interactive = true;
 }
 function startTool(mode) {
+  if (tool) stopTool();
+  map.stop();
   tool = mode;
   estates.interactive = false;
   $("adminMap").classList.add("drawing-map");
@@ -728,7 +815,7 @@ function startTool(mode) {
     $("adminMap").parentElement.scrollIntoView({ block: "start" });
   if (mode === "point")
     hint(
-      "Нажмите на карту в нужном месте.",
+      editing.geometry ? "Укажите новый центр контура. Форма сохранится." : "Нажмите на карту в нужном месте.",
       '<button id="cancelTool">Отмена</button>',
     );
   if (mode === "draw") {
@@ -738,7 +825,7 @@ function startTool(mode) {
       '<button id="finishDraw">Готово</button> <button id="undoDraw">Назад</button> <button id="cancelTool">Отмена</button>',
     );
     $("finishDraw").onclick = () => {
-      if (drawPoints.length < 3)
+      if (new Set(drawPoints.map(p=>p.join(","))).size < 3)
         return toast("Укажите минимум три вершины.", true);
       editing.geometry = {
         type: "Polygon",
@@ -747,8 +834,8 @@ function startTool(mode) {
       dirty = true;
       stopTool();
       previewEditing();
-      $("positionNote").textContent =
-        "Новый контур готов. Сохраните изменения.";
+      $("positionNote").textContent = "Новый контур готов. Сохраните изменения.";
+      $("pickPoint").textContent = "Переместить контур";
     };
     $("undoDraw").onclick = () => {
       drawPoints.pop();
@@ -756,10 +843,21 @@ function startTool(mode) {
     };
   }
   if (mode === "vertices") {
+    startShape = structuredClone(editing.geometry);
+    wasDirty = dirty;
+    formChanged = false;
     hint(
-      "Перетаскивайте точки контура. Затем сохраните карточку.",
-      '<button id="finishVertices">Готово</button>',
+      "Перетащите вершину. Плюс добавляет точку, правая кнопка удаляет.",
+      '<button id="finishVertices">Готово</button><button id="undoVertex" disabled>Назад</button><button id="cancelTool">Отмена</button>',
     );
+    $("undoVertex").onclick = () => {
+      if (!vertexHistory.length) return;
+      editing.geometry = vertexHistory.pop();
+      $("undoVertex").disabled = !vertexHistory.length;
+      dirty = wasDirty || formChanged || JSON.stringify(startShape)!==JSON.stringify(editing.geometry);
+      previewEditing();
+      positionVertices();
+    };
     $("finishVertices").onclick = () => {
       stopTool();
       previewEditing();
@@ -772,9 +870,15 @@ function startTool(mode) {
       '<button id="cancelTool">Отмена</button>',
     );
   if ($("cancelTool"))
-    $("cancelTool").onclick = () => {
+    $("cancelTool").onclick = async () => {
+      const changed = mode === "draw" ? drawPoints.length : mode === "vertices" && JSON.stringify(editing.geometry) !== JSON.stringify(startShape);
+      if (changed && !await confirmDiscard("Изменения границы в текущем инструменте будут отменены. Остальные поля карточки сохранятся.")) return;
+      if (mode === "vertices") {
+        editing.geometry = startShape;
+        dirty = wasDirty || formChanged;
+      }
       stopTool();
-      if (mode !== "overlay") renderRecords();
+      if (mode !== "overlay") previewEditing();
     };
 }
 function mapClick(ll) {
@@ -783,9 +887,12 @@ function mapClick(ll) {
     editing.lng = ll.lng;
     dirty = true;
     if (editing.geometry) {
-      toast(
-        "Для перемещения контура используйте вершины. Точка сохранена для записи.",
-      );
+      const current = map.latLngToContainerPoint(bounds(editing.geometry).getCenter());
+      const target = map.latLngToContainerPoint(ll);
+      for (const ring of rings(editing.geometry)) {
+        const moved = shiftBounds(ring.map(([x,y])=>[y,x]), target.x-current.x, target.y-current.y, map.worldSize);
+        moved.forEach(([y,x], i) => { ring[i] = [x,y]; });
+      }
     }
     stopTool();
     previewEditing();
@@ -794,8 +901,8 @@ function mapClick(ll) {
     drawPoints.push([ll.lng, ll.lat]);
     drawPreview();
   } else if (tool === "overlay") {
+    planSession.remember();
     const b = overlayDraft.bounds,
-      c = map.getCenter(),
       p = Kartograf.project(ll.lat, ll.lng),
       sw = Kartograf.project(b[0][0], b[0][1]),
       ne = Kartograf.project(b[1][0], b[1][1]),
@@ -827,6 +934,7 @@ function drawPreview() {
     drawPoints.length > 2
       ? { type: "Polygon", coordinates: [[...drawPoints, drawPoints[0]]] }
       : null;
+  if (!g) previewEditing();
   if (g) {
     const r = { id: -999 };
     estates.setFeatures([
@@ -836,6 +944,9 @@ function drawPreview() {
       { ...feature(r, g), color: "#315d42" },
     ]);
   }
+  drawHandles();
+}
+function drawHandles() {
   vertices.innerHTML = "";
   drawPoints.forEach((p) => {
     const q = map.latLngToContainerPoint([p[1], p[0]]),
@@ -846,9 +957,15 @@ function drawPreview() {
     vertices.append(dot);
   });
 }
+function rememberShape() {
+  vertexHistory.push(structuredClone(editing.geometry));
+  if (vertexHistory.length > 50) vertexHistory.shift();
+  $("undoVertex").disabled = false;
+  dirty = true;
+}
 function positionVertices() {
   if (tool === "draw") {
-    drawPreview();
+    drawHandles();
     return;
   }
   if (tool !== "vertices" || !editing?.geometry) return;
@@ -862,11 +979,45 @@ function positionVertices() {
       dot.style.top = q.y + "px";
       dot.setAttribute("role", "button");
       dot.setAttribute("aria-label", "Переместить вершину " + (i + 1));
+      const next = ring[i+1];
+      const end = map.latLngToContainerPoint([next[1],next[0]]);
+      if (Math.hypot(end.x-q.x,end.y-q.y)>40) {
+        const plus = document.createElement("button");
+        plus.className = "vertex-handle vertex-add";
+        plus.textContent = "+";
+        plus.title = "Добавить вершину";
+        const mid = {x:(q.x+end.x)/2, y:(q.y+end.y)/2};
+        plus.style.left = mid.x+"px";
+        plus.style.top = mid.y+"px";
+        plus.onclick = () => {
+          rememberShape();
+          const ll = map.containerPointToLatLng(mid);
+          ring.splice(i+1, 0, [ll.lng,ll.lat]);
+          previewEditing();
+          positionVertices();
+        };
+        vertices.append(plus);
+      }
+      dot.tabIndex = 0;
+      dot.title = "Перетащите вершину. ПКМ или Delete — удалить";
+      dot.oncontextmenu = e => {
+        e.preventDefault();
+        if (ring.length <= 4) return toast("Для контура нужны минимум три вершины.",true);
+        rememberShape();
+        ring.splice(i,1);
+        ring[ring.length-1] = ring[0].slice();
+        previewEditing();
+        positionVertices();
+      };
+      dot.onkeydown = e => { if(e.key==="Delete") dot.oncontextmenu(e); };
       dot.onpointerdown = (e) => {
+        if (e.button !== 0) return;
+        let moved = false;
         e.stopPropagation();
         e.preventDefault();
         dot.setPointerCapture(e.pointerId);
         dot.onpointermove = (ev) => {
+          if (!moved) { rememberShape(); moved = true; }
           const rect = $("adminMap").getBoundingClientRect(),
             ll = map.containerPointToLatLng({
               x: ev.clientX - rect.left,
@@ -880,7 +1031,7 @@ function positionVertices() {
           dot.style.left = at.x + "px";
           dot.style.top = at.y + "px";
         };
-        dot.onpointerup = () => {
+        dot.onpointercancel = dot.onpointerup = () => {
           dot.onpointermove = null;
           positionVertices();
         };
@@ -890,6 +1041,15 @@ function positionVertices() {
   }
 }
 function previewOverlay() {
+  if (!overlayDraft) return;
+  if (overlayPreview?.url === planImageUrl(overlayDraft.fileUrl)) {
+    overlayPreview.rotation = overlayDraft.rotation;
+    overlayPreview.crop = overlayDraft.crop;
+    overlayPreview.opacity = overlayDraft.opacity;
+    overlayPreview.setBounds(overlayDraft.bounds);
+    planSession?.position();
+    return;
+  }
   if (overlayPreview) map.removeLayer(overlayPreview);
   overlayPreview = new Kartograf.ImageOverlay(
     planImageUrl(overlayDraft.fileUrl),
@@ -897,16 +1057,22 @@ function previewOverlay() {
     { ...overlayDraft, visible: true, zIndex: 200 },
   );
   map.addLayer(overlayPreview);
+  planSession?.position();
 }
-function openOverlay(o) {
-  if (!setView("map")) return;
+async function openOverlay(o) {
+  if ((dirty && !await canLeave()) || !await setView("map")) return;
   closeInspector();
   overlayDraft = structuredClone(o);
+  renderPlans();
   dirty = false;
   $("emptyMap").hidden = true;
   $("inspector").hidden = false;
   $("inspector").innerHTML =
-    `<div class="inspector-head"><div><p class="eyebrow">ИСТОРИЧЕСКИЙ ПЛАН</p><h2>Размещение карты</h2></div><button id="closeInspector" class="close-button">×</button></div><form id="overlayForm" class="record-form">${field("name", "Название", o.name)}<div class="overlay-media-tools"><button type="button" id="replaceOverlayImage" class="secondary">Заменить изображение</button><a id="downloadOverlayImage" class="text-button" href="${esc(imageDownloadUrl(o))}" download>Скачать PNG</a><small>Изображение можно заменить, сохранив его место на карте.</small></div><p class="layer-preview-note">Настройте план на карте. Обрезка скрывает края, сохраняя исходное изображение.</p><button type="button" id="moveOverlay" class="secondary">⌖ Указать центр на карте</button><div class="edit-controls"><button type="button" class="secondary" id="overlaySmaller">− Уменьшить</button><button type="button" class="secondary" id="overlayLarger">＋ Увеличить</button></div><div class="overlay-sliders"><label>Поворот <output id="rotationValue">${Math.round(o.rotation || 0)}°</output><input name="rotation" type="range" min="-180" max="180" step=".1" value="${o.rotation || 0}"></label><label>Прозрачность <output id="opacityValue">${Math.round(o.opacity * 100)}%</output><input name="opacity" type="range" min="0" max="100" value="${o.opacity * 100}"></label>${["Слева", "Сверху", "Справа", "Снизу"].map((n, i) => `<label>Обрезать ${n.toLowerCase()} <output id="cropValue${i}">${Math.round((o.crop?.[i] || 0) * 100)}%</output><input name="crop${i}" type="range" min="0" max="45" value="${(o.crop?.[i] || 0) * 100}"></label>`).join("")}</div><label class="check-label"><input name="visible" type="checkbox" ${o.visible ? "checked" : ""}> Показывать на сайте</label></form><div class="form-actions"><button id="saveOverlay" class="primary">Сохранить размещение</button>${o.id ? '<button id="deleteOverlay" class="text-button">Удалить этот план</button>' : ""}</div>`;
+    `<div class="inspector-head"><div><p class="eyebrow">ИСТОРИЧЕСКИЙ ПЛАН</p><h2>Размещение карты</h2></div><button id="closeInspector" class="close-button">×</button></div><form id="overlayForm" class="record-form">${field("name", "Название", o.name)}<div class="overlay-media-tools"><button type="button" id="replaceOverlayImage" class="secondary">Заменить изображение</button><a id="downloadOverlayImage" class="text-button" href="${esc(imageDownloadUrl(o))}" download>Скачать PNG</a><small>Изображение можно заменить, сохранив его место на карте.</small></div><p class="layer-preview-note">Настройте план на карте. Обрезка скрывает края, сохраняя исходное изображение.</p><button type="button" id="moveOverlay" class="secondary">⌖ Указать центр на карте</button><div class="edit-controls"><button type="button" class="secondary" id="overlaySmaller">− Уменьшить</button><button type="button" class="secondary" id="overlayLarger">＋ Увеличить</button></div><div class="overlay-sliders"><label>Поворот <output id="rotationValue">${Math.round(o.rotation || 0)}°</output><input name="rotation" type="range" min="-180" max="180" step=".1" value="${o.rotation || 0}"></label><label>Непрозрачность <output id="opacityValue">${Math.round(o.opacity * 100)}%</output><input name="opacity" type="range" min="0" max="100" value="${o.opacity * 100}"></label>${["Слева", "Сверху", "Справа", "Снизу"].map((n, i) => `<label>Обрезать ${n.toLowerCase()} <output id="cropValue${i}">${Math.round((o.crop?.[i] || 0) * 100)}%</output><input name="crop${i}" type="range" min="0" max="45" value="${(o.crop?.[i] || 0) * 100}"></label>`).join("")}</div><label class="check-label"><input name="visible" type="checkbox" ${o.visible ? "checked" : ""}> Показывать на сайте</label></form><div class="form-actions"><button id="saveOverlay" class="primary">Сохранить размещение</button>${o.id ? '<button id="deleteOverlay" class="text-button">Переместить в архив</button>' : ""}</div>`;
+  planSession = planControls({
+    map, draft: overlayDraft, preview: previewOverlay, getLayer: () => overlayPreview,
+    mark: value => { dirty = value; }, stopTool, imageDownloadUrl
+  });
   $("replaceOverlayImage").onclick = () => openImageReplacement(overlayDraft);
   $("closeInspector").onclick = closeInspector;
   $("overlayForm").oninput = () => {
@@ -933,6 +1099,7 @@ function openOverlay(o) {
   };
   $("moveOverlay").onclick = () => startTool("overlay");
   function scale(f) {
+    planSession.remember();
     const b = overlayDraft.bounds,
       a = Kartograf.project(...b[0]),
       c = Kartograf.project(...b[1]),
@@ -953,9 +1120,10 @@ function openOverlay(o) {
     dirty = true;
     previewOverlay();
   }
-  $("overlaySmaller").onclick = () => scale(0.9);
+  $("overlaySmaller").onclick = () => scale(1 / 1.1);
   $("overlayLarger").onclick = () => scale(1.1);
   $("saveOverlay").onclick = action(async () => {
+    if (!overlayDraft.name.trim()) throw new Error("Укажите название плана.");
     await api("/overlays" + (o.id ? "/" + o.id : ""), {
       method: o.id ? "PATCH" : "POST",
       body: JSON.stringify(overlayDraft),
@@ -963,6 +1131,7 @@ function openOverlay(o) {
     dirty = false;
     closeInspector();
     await refresh();
+    $("planFilter").value = $("planSearch").value = "";
     setView("layers");
     toast("Размещение плана сохранено.");
   });
@@ -970,9 +1139,9 @@ function openOverlay(o) {
     $("deleteOverlay").onclick = action(async () => {
       if (
         !(await confirmAction(
-          "Удалить план?",
-          "План исчезнет из рабочей карты.",
-          "Удалить",
+          "Переместить план в архив?",
+          "Сохранённое размещение можно восстановить из архива. Несохранённые правки будут потеряны.",
+          "В архив",
         ))
       )
         return;
@@ -983,6 +1152,7 @@ function openOverlay(o) {
       setView("layers");
     });
   requestAnimationFrame(() => {
+    if (!overlayDraft) return;
     map.invalidateSize();
     map.fitBounds(o.bounds, { padding: [60, 60], maxZoom: 17, animate: false });
     previewOverlay();
@@ -1003,11 +1173,16 @@ function renderFileQueue() {
   const bytes = files.reduce((n, f) => n + f.size, 0),
     pending = files.filter((f) => f.file && !f.id);
   $("fileSelection").innerHTML =
-    `<div class="file-queue-heading"><strong>${files.length} файлов · ${formatBytes(bytes)}</strong><span>${files.filter((f) => f.id).length} на сервере · ${pending.length} ожидают загрузки</span></div><p class="small-text muted">Добавляйте файлы порциями. Преобразование начнётся только по кнопке «Собрать карту».</p><div class="file-queue"><table><thead><tr><th>Файл</th><th>Назначение</th><th>Размер</th><th>Состояние</th><th></th></tr></thead><tbody>${files.map((f) => `<tr><td title="${esc(f.name)}">${esc(basename(f.name))}</td><td>${esc(fileKind(f.name)?.label || "Файл")}</td><td>${formatBytes(f.size)}</td><td>${esc(f.error || f.status || (f.id ? "Загружен" : "Ожидает"))}</td><td><button data-remove-file="${f.clientId || f.id}" class="text-button" ${uploading ? "disabled" : ""} aria-label="Убрать ${esc(basename(f.name))}">×</button></td></tr>`).join("")}</tbody></table></div>${ignoredFiles.length ? `<details class="ignored-files"><summary>Не используются: ${ignoredFiles.length}</summary>${ignoredFiles.map((f) => `<p><strong>${esc(basename(f.name))}</strong> — ${esc(f.reason)}</p>`).join("")}</details>` : ""}`;
+    `<div class="file-queue-heading"><strong>${files.length} файлов · ${formatBytes(bytes)}</strong><span>${files.filter((f) => f.id).length} на сервере · ${pending.length} ожидают загрузки</span></div><p class="small-text muted">Добавьте планы или контуры. Для импорта одной таблицы нажмите «Собрать карту».</p><div class="file-queue"><table><thead><tr><th>Файл</th><th>Назначение</th><th>Размер</th><th>Состояние</th><th></th></tr></thead><tbody>${files.map((f) => `<tr><td title="${esc(f.name)}">${esc(basename(f.name))}</td><td>${esc(fileKind(f.name)?.label || "Файл")}</td><td>${formatBytes(f.size)}</td><td>${esc(f.error || f.status || (f.id ? "Загружен" : "Ожидает"))}</td><td><button data-remove-file="${f.clientId || f.id}" class="text-button" ${uploading ? "disabled" : ""} aria-label="Убрать ${esc(basename(f.name))}">×</button></td></tr>`).join("")}</tbody></table></div>${ignoredFiles.length ? `<details class="ignored-files"><summary>Не используются: ${ignoredFiles.length}</summary>${ignoredFiles.map((f) => `<p><strong>${esc(basename(f.name))}</strong> — ${esc(f.reason)}</p>`).join("")}</details>` : ""}`;
   $("uploadFilesButton").disabled = uploading || !pending.length;
   $("analyzeButton").disabled = uploading || !files.length;
 }
-function selectFiles(input) {
+function selectFiles(input, bundle = false) {
+  const incoming = Array.from(input).filter(file => fileKind(file.name));
+  if (!bundle && !files.length && incoming.length === 1 && /\.xlsx?$/i.test(incoming[0].name)) {
+    openWorkbook(incoming[0]);
+    return;
+  }
   for (const file of input) {
     const name = file.webkitRelativePath || file.name;
     if (!fileKind(name)) {
@@ -1026,6 +1201,10 @@ function selectFiles(input) {
     files.push({ clientId: crypto.randomUUID(), name, size: file.size, file });
   }
   renderFileQueue();
+  if (!uploading && files.some(f => fileKind(f.name)?.kind === "table") &&
+      files.some(f => fileKind(f.name)?.kind !== "table")) {
+    analyze().catch(error => toast(error.message, true));
+  }
 }
 async function ensureBatch() {
   if (batchId) return;
@@ -1132,7 +1311,7 @@ function stage(name) {
 }
 function analyzeInBrowser({ batch, analysisToken }) {
   return new Promise((resolve) => {
-    const worker = new Worker("/admin/import-worker.js?v=php-import");
+    const worker = new Worker("/admin/import-worker.js?v=excel-7");
     worker.onmessage = ({ data }) => {
       if (data.progress) {
         $("processingText").textContent = data.progress;
@@ -1478,7 +1657,8 @@ $("recordList").onclick = (e) => {
   const b = e.target.closest("[data-record]");
   if (b) openRecord(Number(b.dataset.record));
 };
-$("search").oninput = renderRecords;
+let searchDelay;
+$("search").oninput = () => { clearTimeout(searchDelay); searchDelay = setTimeout(renderRecords, 130); };
 $("settlement").onchange = () => {
   renderRecords();
   fit();
@@ -1516,8 +1696,8 @@ $("dropZone").onclick = (e) => {
 $("dropZone").onkeydown = (e) => {
   if (e.key === "Enter" && e.target === $("dropZone")) $("folderInput").click();
 };
-$("folderInput").onchange = (e) => selectFiles(e.target.files);
-$("filesInput").onchange = (e) => selectFiles(e.target.files);
+$("folderInput").onchange = (e) => { selectFiles(e.target.files); e.target.value = ""; };
+$("filesInput").onchange = (e) => { selectFiles(e.target.files); e.target.value = ""; };
 $("dropZone").ondragover = (e) => {
   e.preventDefault();
   $("dropZone").classList.add("dragover");
@@ -1570,7 +1750,8 @@ $("applyButton").onclick = action(async () => {
     }),
   });
   await refresh({ fitMap: true });
-  setView("map");
+  if (result.created || result.updated) reviewData();
+  else setView("map");
   stage("upload");
   files = [];
   ignoredFiles = [];
@@ -1583,11 +1764,22 @@ $("applyButton").onclick = action(async () => {
     `Добавлено: ${result.created}. Обновлено: ${result.updated}. Ручных правок сохранено: ${result.kept}.`,
   );
 });
-$("layerGrid").onclick = (e) => {
+$("planSearch").oninput = $("planFilter").onchange = renderLayers;
+$("layerGrid").onclick = action(async (e) => {
+  const remove = e.target.closest("[data-archive-plan]");
+  if (remove) {
+    const plan = data.overlays.find(o=>o.id===Number(remove.dataset.archivePlan));
+    if (await confirmAction("Убрать план в архив?", plan.name + ". Его можно вернуть из раздела «Архив».", "В архив")) {
+      await api("/overlays/"+plan.id,{method:"DELETE"});
+      await refresh();
+      toast("План в архиве.");
+    }
+    return;
+  }
   const b = e.target.closest("[data-layer]");
   if (b)
     openOverlay(data.overlays.find((o) => o.id === Number(b.dataset.layer)));
-};
+});
 $("layerGrid").onchange = action(async (e) => {
   const b = e.target.closest("[data-layer-toggle]");
   if (!b) return;
@@ -1605,7 +1797,7 @@ $("imageInput").onchange = action(async (e) => {
   const image = await api("/image", { method: "POST", raw: true, body: file });
   const c = map.getCenter(),
     center = Kartograf.project(c.lat, c.lng);
-  const halfWidth = (map.W * 0.3) / map.worldSize,
+  const halfWidth = (Math.max(400, map.W) * 0.3) / map.worldSize,
     halfHeight = (halfWidth * image.height) / image.width;
   const sw = Kartograf.unproject(center.x - halfWidth, center.y + halfHeight),
     ne = Kartograf.unproject(center.x + halfWidth, center.y - halfHeight);
@@ -1625,17 +1817,18 @@ $("imageInput").onchange = action(async (e) => {
   e.target.value = "";
 });
 const siteEditor = createSiteEditor($("editorView"), {
-  api, toast,
+  api, toast, confirmDiscard,
   async refresh() {
     await refresh({ refreshEditor: false });
     return getEditorSnapshot();
   },
-  openRecord(id) {
-    if (setView("map")) openRecord(id);
+  async openRecord(id) {
+    if (await setView("map")) openRecord(id);
   },
 });
 
-$("publishButton").onclick = action(async () => {
+$("publishButton").onclick = action(() => studio.compare());
+async function publishReviewed(revision) {
   if (dirty || (view === "editor" && siteEditor.hasChanges()))
     throw new Error("Сначала сохраните открытые правки.");
   if (
@@ -1649,49 +1842,68 @@ $("publishButton").onclick = action(async () => {
     return;
   const r = await api("/publish", {
     method: "POST",
-    body: JSON.stringify({ note: $("releaseNote").value }),
+    body: JSON.stringify({ note: $("releaseNote").value, revision }),
   });
   await refresh();
   toast("На сайте опубликована версия №" + r.id);
-});
+  return true;
+}
 $("releaseList").onclick = action(async (e) => {
+  const compare = e.target.closest("[data-compare]");
+  if (compare) return studio.compare(Number(compare.dataset.compare));
   const b = e.target.closest("[data-restore]");
   if (!b) return;
-  if (!canLeave()) return;
+  if (dirty && !await canLeave()) return;
   if (
     !(await confirmAction(
       "Вернуть версию №" + b.dataset.restore + "?",
-      "Рабочая карта и сайт вернутся к этой публикации. Текущие данные сохраним в резервной копии.",
+      "Черновик целиком заменится этой версией. Текущие данные попадут в резервную копию. Сайт останется без изменений до публикации.",
       "Восстановить",
     ))
   )
     return;
-  await api("/restore/" + b.dataset.restore, { method: "POST" });
+  await api("/restore/" + b.dataset.restore, { method: "POST", body: JSON.stringify({draftOnly:true}) });
   await refresh({ fitMap: true });
-  toast("Версия восстановлена и опубликована.");
+  toast("Версия восстановлена в черновике. Проверьте её перед публикацией.");
 });
 $("logout").onclick = action(async () => {
-  if (view === "editor" && !siteEditor.canLeave()) return;
-  if (!canLeave()) return;
+  if (view === "editor" && !await siteEditor.canLeave()) return;
+  if (dirty && !await canLeave()) return;
   await api("/api/admin/logout", { method: "POST" });
+  window.removeEventListener("beforeunload", warnUnload);
   location.reload();
 });
-window.addEventListener("beforeunload", (e) => {
+window.addEventListener("beforeunload", warnUnload);
+function warnUnload(e) {
   if (dirty || (view === "editor" && siteEditor.hasChanges())) {
     e.preventDefault();
     e.returnValue = "";
   }
-});
+}
 document.addEventListener("keydown", (e) => {
+  if ($("app").hidden || document.querySelector("dialog[open]") || $("editorView").shadowRoot?.querySelector("dialog[open]")) return;
+  if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") {
+    if (view === "editor") {
+      e.preventDefault();
+      siteEditor.save();
+    } else if (view === "map" && (editing || overlayDraft)) {
+      e.preventDefault();
+      $(editing ? "saveRecord" : "saveOverlay").click();
+    }
+    return;
+  }
   if (e.key !== "Escape") return;
   const menu = $("mobileMenu");
   if (menu.getAttribute("aria-expanded") === "true" && menu.offsetWidth) {
     menu.click();
     menu.focus();
   } else if (tool) {
-    stopTool();
-    renderRecords();
+    $("cancelTool")?.click();
   }
+});
+const studio = createTools({api,esc,action,confirmAction,toast,refresh,reviewData,
+  createImportTable, createMap, feature, planImageUrl, adminTheme, publishReviewed,
+  canNavigate: () => !dirty && !(view === "editor" && siteEditor.hasChanges())
 });
 boot().catch((e) => {
   $("loginError").textContent = e.message;
@@ -1705,5 +1917,5 @@ $("mobileMenu").onclick = () => {
   if (expanded) sidebar.querySelector("nav button.active")?.focus();
 };
 
-import { initExcelReview } from "./editor-excel.js?v=excel-1";
-initExcelReview({api, refresh, confirmAction, toast, esc, showEditor: () => setView("editor")});
+import { initExcelReview } from "./editor-excel.js?v=studio-6";
+const openWorkbook = initExcelReview({api, latestRelease: () => data.releases[0]?.id, refresh, confirmAction, toast, createImportTable, prepareBundle: file => selectFiles([file], true)});

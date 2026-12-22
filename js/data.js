@@ -119,7 +119,7 @@ var FILTERS = [
   },
   {
     "key": "soslovie",
-    "title": "Сословие",
+    "title": "Сословно-профессиональная принадлежность",
     "sort": "alpha",
     "limit": 5
   },
@@ -130,20 +130,20 @@ var FILTERS = [
   },
   {
     "key": "buildingType",
-    "title": "Тип постройки",
+    "title": "Усадебные постройки, назначение участка",
     "sort": "alpha",
     "limit": 4
   },
   {
     "key": "familyStatus",
-    "title": "Сем. положение",
+    "title": "Семейное положение (для женщин)",
     "sort": "alpha",
     "inline": true,
     "limit": 3
   },
   {
     "key": "serviceType",
-    "title": "Род службы",
+    "title": "Принадлежность к службе (для мужчин)",
     "inline": true
   },
   {

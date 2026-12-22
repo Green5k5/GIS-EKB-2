@@ -33,7 +33,7 @@ export function el(tag, className = "", text) {
 }
 
 export function loadEditorStyles(shadow) {
-  const styles = ["/css/style.css?v=glossary-icons", "/css/data-workspace.css?v=6", "/admin/site-editor.css?v=theme-3"];
+  const styles = ["/css/style.css?v=glossary-icons", "/css/data-workspace.css?v=6", "/admin/site-editor.css?v=studio-6"];
   return Promise.all(styles.map(href => new Promise((resolve, reject) => {
     const link = el("link");
     link.rel = "stylesheet";

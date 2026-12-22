@@ -303,6 +303,10 @@ function batchRecordPlan(array $data, bool $overwrite): Generator
     foreach ($data['records'] as $incoming) {
         $key = $incoming['settlementId'] . ':' . $incoming['num'];
         $old = $current[$key] ?? null;
+        if (!$old && preg_match('/^\d+$/D', (string) $incoming['num']) && isset($current[$key . '.0'])) {
+            $old = $current[$key . '.0'];
+            $incoming['num'] = $old['num'];
+        }
         $geometry = $plots[$key] ?? null;
         $previous = $old ? record($old) : [];
         $row = $previous;

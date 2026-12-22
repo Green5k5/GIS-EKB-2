@@ -17,6 +17,13 @@ const clean = (x) =>
 const key = (x) => clean(x).toLowerCase().replace(/ё/g, "е");
 const number = (x) =>
   x == null || clean(x) === "" ? null : Number(clean(x).replace(",", "."));
+export function parseArea(value) {
+  const match = /^(\d+)[.,](\d*)\((\d+)\)$/.exec(clean(value));
+  if (!match) return number(value);
+  const [, whole, prefix, period] = match;
+  const scale = 10 ** prefix.length;
+  return Number(whole) + (Number(prefix) + Number(period) / (10 ** period.length - 1)) / scale;
+}
 const basename = (name) => String(name).replace(/\\/g, "/").split("/").pop();
 export const settlementInfo = (name) =>
   key(name).includes("уктус")
@@ -71,7 +78,12 @@ export function fieldName(header) {
     отчество: "patronymic",
     "место приписки": "registrationPlace",
   };
-  if (exact[h]) return exact[h];
+  if (Object.hasOwn(exact,h)) return exact[h];
+  if (h === "улица / часть города") return "street";
+  if (h === "усадебные постройки, назначение участка") return "buildingType";
+  if (h === "сословно-профессиональная принадлежность") return "soslovie";
+  if (h === "площадь участка (кв. саж.)") return "area_sazh";
+  if (h === "цифровой образ источника") return "scanUrl";
   if (/^(№\s*усадьбы|номер усадьбы|номер)$/.test(h)) return "num";
   if (h.startsWith("семейное положение")) return "familyStatus";
   if (h.startsWith("принадлежность к службе")) return "serviceType";
@@ -86,7 +98,10 @@ export function readWorkbook(buffer, fallback) {
   const records = [],
     settlements = new Map(),
     warnings = [];
-  for (const name of workbook.SheetNames) {
+  const summary = workbook.SheetNames.find(name => key(name) === "сводный" &&
+    XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1 }).some(row =>
+      row.some(h => key(h) === "поселение") && row.some(h => fieldName(h) === "num")));
+  for (const name of summary ? [summary] : workbook.SheetNames) {
     const rows = XLSX.utils.sheet_to_json(workbook.Sheets[name], {
       header: 1,
       defval: null,
@@ -101,13 +116,19 @@ export function readWorkbook(buffer, fallback) {
           name: clean(fallback || name),
           color: "#4d7866",
         };
-    settlements.set(settlement.id, settlement);
+    const cityIndex = headers.findIndex(h => key(h) === "поселение");
     const seen = new Set();
     for (let i = hi + 1; i < rows.length; i++) {
       const row = rows[i];
       if (!row.some((v) => v !== null && v !== "")) continue;
+      const city = cityIndex < 0 ? settlement : settlementInfo(row[cityIndex]);
+      if (!city) {
+        if (row.some(v => v !== false && clean(v))) warnings.push({severity:"warning",message: name + ", строка " + (i+1) + ": неизвестное поселение, строка пропущена."});
+        continue;
+      }
+      settlements.set(city.id, city);
       const out = {
-        settlementId: settlement.id,
+        settlementId: city.id,
         extra: {},
         sourceData: {},
         sourceRow: i + 1,
@@ -119,8 +140,16 @@ export function readWorkbook(buffer, fallback) {
         const label = clean(h) || `Атрибут ${j + 1}`;
         out.sourceData[label] = v;
         const k = fieldName(h);
-        if (k) out[k] = k === "area_sazh" ? number(v) : clean(v);
-        else if (h) out.extra[label] = v;
+        if (k) out[k] = k === "area_sazh" ? parseArea(v) : clean(v);
+        else if (h && j !== cityIndex) {
+          const aliases = {
+            "фамилия супруга (если указано)":"Фамилия супруга",
+            "имя супруга (если указано)":"Имя супруга",
+            "отчество супруга (если указано)":"Отчество супруга",
+            "класс":"Ранг согласно табели", "дворянское достоинство":"Дворянство",
+            "отношение к службе":"Статус мужчины", "площадь участка (кв. арш.)":"Аршин", "площадь участка (кв. четв.)":"Четверть" };
+          out.extra[Object.hasOwn(aliases,key(h)) ? aliases[key(h)] : label] = v;
+        }
       });
       if (!out.num) {
         out.num = `Без номера · строка ${i + 1}`;
@@ -135,7 +164,7 @@ export function readWorkbook(buffer, fallback) {
           message: `${name}, строка ${i + 1}: нет номера усадьбы. Строка сохранена для исправления.`,
         });
       }
-      if (seen.has(out.num)) {
+      if (seen.has(city.id + ":" + out.num)) {
         const original = out.num;
         out.num = `${original} · дубликат, строка ${i + 1}`;
         out.issues.push({
@@ -150,7 +179,7 @@ export function readWorkbook(buffer, fallback) {
           message: `${name}: повтор номера ${original}. Обе строки сохранены отдельно.`,
         });
       }
-      seen.add(out.num);
+      seen.add(city.id + ":" + out.num);
       if (
         out.area_sazh != null &&
         (!Number.isFinite(out.area_sazh) || out.area_sazh < 0)

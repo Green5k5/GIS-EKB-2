@@ -1,5 +1,6 @@
 :root {
   color-scheme: light dark;
+  --white: light-dark(#fff,#202925);
   --ink: light-dark(#293f35, #edf3ef);
   --muted: light-dark(#83907e, #b1bdb5);
   --green: light-dark(#32664f, #98d5b4);
@@ -1460,7 +1461,7 @@ dialog p {
     padding: 8px;
   }
   .save-state {
-    display: none;
+    max-width:110px; white-space:normal; padding:3px;
   }
 }
 @media (601px <= width <= 1250px) {
@@ -2169,20 +2170,218 @@ nav .admin-icon { width: 21px; height: 21px; }
 .map-empty .primary .admin-icon { width: 17px; height: 17px; margin-right: 6px; }
 
 
-#excelReview { width: min(1200px,96vw); max-height: 94dvh; padding: clamp(12px,2vw,26px); }
+#excelReview { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 #excelReview .excel-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0 }
 #excelReview h2 { margin:0; font-size:clamp(20px,3vw,26px) }
 #excelReview :is(#excelApply,#excelClose) { margin-left:auto }
 #excelReview :is(input,select) { max-width:100%; min-width:0 }
 #excelReview select { max-width:min(100%,290px) }
-#excelQuery { flex:1 1 190px }
-#excelStatus { margin:10px 0; overflow-wrap:anywhere }
-.excel-scroll { overflow:auto; max-height:48dvh; border:1px solid var(--line); border-radius:10px }
-.excel-scroll table { width:100%; min-width:740px; border-spacing:0; table-layout:fixed; text-align:left; font-size:13px }
-.excel-scroll :is(td,th) { padding:9px; vertical-align:top; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
-.excel-scroll th { position:sticky; top:0; background:var(--cream); z-index:1 }
-.excel-scroll th:nth-child(-n+2) { width:78px }
-.excel-scroll td:last-child { background:var(--sage); color:var(--green) }
-.excel-scroll small { display:block; margin-top:4px; color:var(--muted) }
-.excel-scroll input[type=checkbox] { width:18px; height:18px; accent-color:var(--green); cursor:pointer }
-.excel-scroll tr:hover { background:var(--cream) }
+#importView:has(#excelReview:not([hidden])) :is(.steps,#uploadStage) {display:none}
+#excelWarnings {color:light-dark(#95372c,#ffafa4); max-height:180px; overflow:auto}
+#excelTable {margin-top:16px}
+#excelStatus {margin:10px 0}
+.studio-bar, .plan-links, .plan-toolbar {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.studio-bar { margin: 0 0 20px; }
+.studio-bar :is(input,select) {
+  border:1px solid var(--line); background:light-dark(#fff,#202925); color:var(--ink);
+  padding:10px 12px; border-radius:8px; max-width:100%; min-width:0;
+}
+.studio-bar input { flex:1 1 270px; max-width:440px; }
+.studio-bar :is(input,select):focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+.studio-bar h2 { margin:0 auto 0 0; font-size:clamp(20px,3vw,26px); }
+#archiveMore,#diffMore { margin-top:14px; }
+#archiveRows h3 { overflow-wrap:anywhere; }
+#archiveRows button { flex-shrink:0; }
+#releaseList .release-card { flex-wrap:wrap; gap:12px; }
+#releaseList .release-card > div { flex:1 1 200px; min-width:0; overflow-wrap:anywhere; }
+#versionDiff { width:min(940px,94vw); max-height:90dvh; padding:clamp(14px,3vw,30px); }
+#diffRows { overflow:visible; }
+#diffRows details { border-top:1px solid var(--line); overflow-wrap:anywhere; }
+#diffRows summary { padding:14px 5px; cursor:pointer; font-weight:600; }
+#diffRows summary:hover { background:var(--cream); }
+.diff-tag { display:inline-block; min-width:88px; padding:5px 8px; border-radius:6px; background:var(--sage); color:var(--green); font-size:12px; margin-right:6px; text-align:center; }
+.diff-tag[data-type="Убрано"] {background:#d355501c;color:light-dark(#943029,#ffaaa0)}
+.diff-tag[data-type="Изменено"] {background:#ce982c21;color:light-dark(#875410,#f5c070)}
+.diff-field {display:grid;grid-template-columns:1fr 1.4fr 1.4fr;gap:14px;padding:10px 14px;background:var(--cream);font-size:13px;line-height:1.55}
+.diff-field del {color:light-dark(#88453d,#ffb2ac)}
+.diff-field ins {color:var(--green);text-decoration:none}
+button.layer-thumbnail {width:100%;padding:0;}
+.layer-thumbnail img {transition:transform .18s ease}
+.layer-thumbnail:hover img {transform:scale(1.035)}
+.layer-card .layer-buttons {gap:8px;flex-wrap:wrap}
+.layer-card .layer-buttons :is(button,label),.layer-card-body p {font-size:12px}
+.plan-links {border-top:1px solid var(--line);margin-top:14px;padding-top:12px;justify-content:space-between;font-size:12px}
+.plan-links a {color:var(--green)}
+.plan-links button,#deleteOverlay,#archiveRecord {color:light-dark(#963b34,#ffa39d)}
+.plan-toolbar {position:sticky;top:0;padding:9px 0;z-index:2;background:light-dark(white,#202925);gap:6px;border-bottom:1px solid var(--line)}
+.plan-toolbar button {font-size:12px;padding:8px 9px;flex:auto}
+.plan-toolbar button:disabled {opacity:.5;cursor:default}
+#planPeek[aria-pressed=true] {background:var(--sage);border-color:var(--green)}
+#planGrip {
+  position:absolute;z-index:4;transform:translate(-50%,-50%);width:40px;height:40px;
+  cursor:grab;touch-action:none;user-select:none;display:grid;place-items:center;
+  border:2px solid white;border-radius:50%;background:#28604e;color:#fff;font-size:23px;
+  box-shadow:0 2px 12px #11241e66;
+}
+#planGrip:active {cursor:grabbing}
+#planGrip:focus-visible {outline:3px solid #e8ad4c}
+#quickActions {
+  position:fixed;z-index:1200;max-width:min(290px,95vw);padding:5px;border:1px solid var(--line);
+  border-radius:12px;box-shadow:0 10px 40px #102e2226;background:light-dark(white,#202925);
+  max-height:90dvh;overflow:auto;
+}
+#quickActions strong {display:block;border-bottom:1px solid var(--line);padding:10px 12px;font-size:12px;overflow-wrap:anywhere}
+#quickActions button {display:block;width:100%;text-align:left;padding:10px 12px;border-radius:7px;font-size:13px}
+#quickActions button:is(:hover,:focus-visible) {background:var(--sage);outline:0}
+@media (max-width:640px) {
+  .diff-field {grid-template-columns:1fr;gap:4px}
+  .studio-bar > button {max-width:100%}
+  #archiveRows .release-card {flex-wrap:wrap;gap:10px}
+  #archiveRows button {margin-left:0}
+}
+@media (prefers-reduced-motion:reduce) {.layer-thumbnail img {transition:none}}
+
+.record-item > span:nth-child(2) { min-width:0; overflow-wrap:anywhere; }
+.record-item strong { font-size:12px; }
+.record-item small { font-size:11px; color:light-dark(#64755f,#bdcfc2); }
+.record-item .estate-number { overflow-wrap:anywhere; height:auto; min-height:36px; }
+.sidebar .studio-tip { margin-top:24px; }
+.vertex-handle.vertex-add {
+  width:20px; height:20px; padding:0; color:#215540; background:#fff;
+  display:grid;place-items:center;cursor:pointer;font:16px/1 Arial;
+}
+.vertex-handle.vertex-add:hover { background:#e2f5de; }
+.vertex-handle:focus-visible { outline:3px solid #efb857; }
+#publishState:hover {color:var(--green);text-decoration:underline}
+.diff-field del::before,.diff-field ins::before { display:block; font-size:11px; font-weight:600; color:var(--muted); }
+.diff-field del::before { content:"Было"; }
+.diff-field ins::before { content:"После"; }
+.diff-field del {text-decoration:none}
+#versionDiff {
+  width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;
+  border:none;border-radius:0;padding:clamp(16px,3vw,44px);background:var(--cream);
+  overscroll-behavior:contain;
+}
+body:has(#versionDiff[open]) {overflow:hidden}
+#versionDiff > * {max-width:1780px;margin-inline:auto}
+#versionDiff .diff-head {margin-bottom:6px}
+#diffSummary {color:var(--muted);margin:0 0 16px}
+#diffTabs {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+#diffTabs button {padding:12px 16px;border-bottom:3px solid transparent;color:var(--muted);font-size:14px;font-weight:600}
+#diffTabs button[aria-pressed=true] {border-color:var(--green);color:var(--green);background:var(--sage);border-radius:8px 8px 0 0}
+#diffTabs button:disabled {opacity:.55}
+#versionDiff {overflow-y:auto}
+#diffDetails,#diffMaps {background:var(--white);border:1px solid var(--line);border-radius:16px;padding:clamp(10px,1.8vw,24px)}
+#diffMaps .studio-bar {margin-bottom:14px}
+#diffMaps .studio-bar select {flex:1;min-width:140px;max-width:100%}
+#diffMaps label {display:flex;align-items:center;gap:7px;font-size:13px}
+#diffMaps input[type=checkbox] {width:17px;height:17px;accent-color:var(--green)}
+.compare-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.compare-pair > div {position:relative;min-width:0}
+.compare-pair h3 {position:absolute;top:12px;left:12px;z-index:5;pointer-events:none;background:var(--white);color:var(--green);padding:9px 14px;box-shadow:0 2px 10px #0002;border-radius:8px;margin:0;font:600 14px "Segoe UI",sans-serif}
+.compare-pair > div:first-child h3 {color:light-dark(#a84625,#ffb897)}
+#beforeMap,#afterMap {height:clamp(300px,52dvh,780px);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.compare-pair p {margin:8px 0;color:var(--muted)}
+#diffMetrics {overflow:auto}
+#diffMetrics summary {cursor:pointer;font-weight:600;padding:10px 0}
+#diffMetrics table {font-size:13px;width:100%;font-variant-numeric:tabular-nums;text-align:left;border-collapse:collapse}
+#diffMetrics :is(th,td) {padding:9px;border-bottom:1px solid var(--line)}
+#confirmDialog.discard-card {width:min(475px,94vw);padding:32px;border-radius:22px;background:var(--white);box-shadow:0 24px 96px #172a2240}
+.discard-card form::before {content:"↶";display:grid;place-items:center;width:50px;height:50px;border-radius:16px;background:#d554371a;color:light-dark(#ac482d,#ffb397);font:32px system-ui;margin-bottom:22px}
+.discard-card .eyebrow {display:none}
+.discard-card #dialogAccept {background:light-dark(#a64132,#ffaf98);color:light-dark(white,#36170d)}
+.discard-card .dialog-actions {flex-wrap:wrap}
+.discard-card .dialog-actions button {flex:1 1 auto;padding-inline:12px}
+@media(max-width:740px) {
+  .compare-pair {grid-template-columns:1fr;gap:6px}
+  #beforeMap,#afterMap {height:31dvh;min-height:190px}
+  #diffTabs button {padding:8px;font-size:12px}
+  #versionDiff .diff-head h2 {flex-basis:100%}
+}
+
+select:not([multiple]) {
+  appearance:none;
+  min-height:38px;
+  padding:8px 36px 8px 13px;
+  border:1px solid light-dark(#cdd9cf,#42594e);
+  border-radius:10px;
+  color:light-dark(#263e34,#edf5ee);
+  background-color:light-dark(#fff,#222e29);
+  background-image:linear-gradient(45deg, transparent 50%, #759785 50%),linear-gradient(135deg,#759785 50%,transparent 50%);
+  background-position:calc(100% - 18px) 52%,calc(100% - 13px) 52%;
+  background-repeat:no-repeat;
+  background-size:5px 5px;
+  font:500 13px/1.4 "Segoe UI",sans-serif;
+  cursor:pointer;
+  transition:border-color .15s,box-shadow .15s;
+}
+select:not([multiple]):enabled:hover {border-color:#729786}
+select:not([multiple]):focus-visible {outline:none;border-color:#629a80;box-shadow:0 0 0 3px #61987835}
+select:disabled {opacity:.55;cursor:default}
+@supports (appearance:base-select) {
+  select:not([multiple]),select:not([multiple])::picker(select) {appearance:base-select}
+  select:not([multiple]) {background-image:none;padding-right:12px;gap:14px;align-items:center}
+  select:not([multiple])::picker-icon {color:light-dark(#39705a,#a9d8bd);transition:rotate .16s}
+  select:open::picker-icon {rotate:180deg}
+  select::picker(select) {
+    padding:5px;margin-block:5px;border-radius:12px;border:1px solid light-dark(#dbe4dc,#42594e);
+    background:light-dark(#fff,#202d27);color:light-dark(#263e34,#edf5ee);
+    box-shadow:0 12px 32px #0003;max-height:min(340px,48dvh);
+  }
+  select option {padding:10px 12px;gap:8px;border-radius:8px;font:13px/1.4 "Segoe UI",sans-serif}
+  select option:checked {background:light-dark(#e3f2e7,#324c40);color:light-dark(#225440,#bcf1d0);font-weight:600}
+  select option:is(:hover,:focus-visible) {background:light-dark(#edf5ef,#394f45)}
+}
+
+#excelReview select {min-height:40px;max-width:min(100%,360px)}
+#excelReview .excel-bar {gap:12px;margin:16px 0}
+#excelReview :is(#excelWarnings,#excelBlanks,#excelEmpty) {margin:10px 0;padding:13px 16px;border:1px solid var(--line);border-radius:11px;background:var(--white);font-size:13px;line-height:1.55}
+#excelReview summary {cursor:pointer;font-weight:600}
+#excelReview ol {max-height:210px;overflow:auto;margin:8px 0 0;padding-left:28px}
+#excelReview #excelEmpty {color:var(--green);background:var(--sage)}
+#excelReview #excelWarnings {border-color:#bf6b514d;background:#d66b4510;max-height:none}
+#excelReview #excelTable[hidden] {display:none}
+
+#diffPicker {position:relative;flex:1 1 260px;min-width:0}
+#diffChoice {width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative;padding:12px 40px 12px 15px;border-radius:11px;background:var(--cream);border:1px solid var(--line);font-size:14px;color:var(--ink)}
+#diffChoice:hover,#diffChoice[aria-expanded=true] {border-color:var(--green);box-shadow:0 0 0 3px #739b8424}
+#diffMenu {position:absolute;inset:calc(100% + 6px) 0 auto;z-index:20;border:1px solid var(--line);border-radius:14px;background:var(--white);padding:6px;box-shadow:0 14px 40px #0003}
+#diffPicker #diffFind {width:100%;max-width:none;padding:10px 12px;margin-bottom:6px;border-radius:9px}
+#diffOptions {position:relative;max-height:min(34dvh,310px);overflow-y:auto;scrollbar-color:var(--muted) transparent}
+#diffOptions button {display:block;width:100%;border-radius:9px;text-align:left;padding:11px 14px;color:var(--ink);font-size:13px;overflow-wrap:anywhere}
+#diffOptions button[aria-selected=true] {background:var(--sage);color:var(--green);font-weight:600}
+#diffOptions button:is(:hover,:focus-visible) {background:var(--cream);outline:1px solid var(--green);outline-offset:-1px}
+#diffRows summary,#diffMetrics summary,#excelReview summary {list-style:none;display:flex;align-items:center;gap:12px;border-radius:10px;padding-inline:12px}
+#diffRows summary::-webkit-details-marker,#diffMetrics summary::-webkit-details-marker,#excelReview summary::-webkit-details-marker {display:none}
+:is(#diffRows,#diffMetrics,#excelReview) summary::before,#diffChoice::after {
+  content:"";display:inline-block;width:8px;height:8px;flex-shrink:0;
+  border:solid currentColor;border-width:0 2px 2px 0;border-radius:1px;transform:rotate(-45deg);
+  transition:transform .18s ease;color:var(--green)
+}
+:is(#diffRows,#diffMetrics,#excelReview) details[open] > summary::before {transform:translateY(-2px) rotate(45deg)}
+#diffChoice::after {position:absolute;right:17px;top:calc(50% - 6px);transform:rotate(45deg)}
+#diffChoice[aria-expanded=true]::after {transform:translateY(4px) rotate(225deg)}
+#diffRows .diff-values {border-radius:14px;overflow:clip;margin:0 0 14px;border:1px solid var(--line)}
+#diffRows .diff-values:empty {display:none}
+#diffRows .diff-field {padding:15px 18px;line-height:1.55}
+#diffRows .diff-field + .diff-field {border-top:1px solid var(--line)}
+#diffRows summary .diff-tag {margin:0;flex-shrink:0}
+
+#diffVersions:not([hidden]) {
+  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:end;gap:12px;margin-block:16px 12px;
+}
+#diffVersions label {display:grid;gap:6px;min-width:0;color:var(--muted);font-size:12px;font-weight:600}
+#diffVersions select {width:100%;min-width:0;height:44px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#diffVersions option {white-space:normal;overflow-wrap:anywhere}
+#diffSwap {height:44px;width:44px;padding:0;font-size:22px}
+@media (max-width:720px) {
+  #diffVersions:not([hidden]) {grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  #diffVersions label {grid-column:1}
+  #diffSwap {grid-column:2;grid-row:1/3;align-self:center;transform:rotate(90deg)}
+}

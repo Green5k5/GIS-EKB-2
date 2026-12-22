@@ -1,27 +1,84 @@
 // Shared, DOM-independent rules for the estate analysis table.
 const EstateTable = (() => {
+  // Keep the number pinned first on screen. CSV follows the Сводный worksheet order.
   const columns = [
-    ['num', '№ усадьбы', true], ['settlement', 'Поселение', true],
-    ['owner', 'Владелец · ФИО', true], ['street', 'Улица / район', true],
-    ['buildingType', 'Тип постройки', true], ['soslovie', 'Сословно-профессиональная группа', true],
-    ['sex', 'Пол', true], ['area_sazh', 'Площадь, саж²', true, true],
-    ['rank', 'Чин', true], ['source', 'Архивный источник', true],
-    ['surname', 'Фамилия'], ['name', 'Имя'], ['patronymic', 'Отчество'],
-    ['familyStatus', 'Семейное положение'], ['serviceType', 'Род службы'],
-    ['position', 'Должность / занятие'], ['servicePlace', 'Место службы'],
-    ['registrationPlace', 'Место приписки'], ['scanUrl', 'Скан источника'],
-    ['notes', 'Примечания'], ['extra', 'Дополнительные сведения'], ['sourceData', 'Исходные данные'],
+    ['num', '№ усадьбы', true],
+    ['settlement', 'Поселение', true],
+    ['sourceRowNumber', 'Порядковый номер строки в таблице'],
+    ['street', 'Улица / часть города', true],
+    ['buildingType', 'Усадебные постройки, назначение участка', true],
+    ['surname', 'Фамилия', true],
+    ['name', 'Имя', true],
+    ['patronymic', 'Отчество', true],
+    ['sex', 'Пол', true],
+    ['soslovie', 'Сословно-профессиональная принадлежность', true],
+    ['familyStatus', 'Семейное положение (для женщин)'],
+    ['spouseSurname', 'Фамилия супруга (если указано)'],
+    ['spouseName', 'Имя супруга (если указано)'],
+    ['spousePatronymic', 'Отчество супруга (если указано)'],
+    ['nobility', 'Дворянское достоинство'],
+    ['serviceType', 'Принадлежность к службе (для мужчин)'],
+    ['rank', 'Чин', true],
+    ['rankClass', 'Класс', true],
+    ['position', 'Должность / род занятий'],
+    ['serviceStatus', 'Отношение к службе'],
+    ['servicePlace', 'Место службы'],
+    ['registrationPlace', 'Место приписки'],
+    ['awards', 'Сведения о награждениях'],
+    ['institutionName', 'Название институции'],
+    ['area_sazh', 'Площадь участка (кв. саж.)', true, true],
+    ['arshin', 'Площадь участка (кв. арш.)'],
+    ['quarter', 'Площадь участка (кв. четв.)'],
+    ['source', 'Источник', true],
+    ['notes', 'Примечание'],
+    ['scanUrl', 'Цифровой образ источника'],
+    ['owner', 'Владелец · ФИО'], ['institutionType', 'Род институции'],
     ['lat', 'Широта', false, true], ['lng', 'Долгота', false, true], ['id', 'ID записи', false, true],
   ].map(([key, label, visible = false, numeric = false]) => ({ key, label, visible, numeric }));
   const collator = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
   const normalize = value => String(value ?? '').toLowerCase().replace(/ё/g, 'е').trim();
-  function value(record, key) {
-    if (key === 'owner') return [record.surname, record.name, record.patronymic].filter(Boolean).join(' ');
-    if (key === 'extra' || key === 'sourceData') {
-      const data = record[key];
-      if (typeof data === 'string') return data;
-      return Object.entries(data || {}).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('; ');
+  const legacy = {
+    "spouseSurname": "Фамилия супруга",
+    "spouseName": "Имя супруга",
+    "spousePatronymic": "Отчество супруга",
+    "nobility": "Дворянство",
+    "rankClass": "Ранг согласно табели",
+    "serviceStatus": "Статус мужчины",
+    "awards": "Сведения о награждениях",
+    "institutionName": "Название институции",
+    "arshin": "Аршин",
+    "quarter": "Четверть",
+    "institutionType": "Род институции"
+};
+  const labels = new Map(columns.map(c=>[c.key,c.label]));
+  const aliases = new Map();
+  const simple = text => normalize(text).replace(/\s+/g,' ').replace(/ \((?:если указано|действующий \/ отставной)\)$/, '');
+  for (const [k, old] of Object.entries(legacy)) {
+    aliases.set(simple(old),labels.get(k));
+    aliases.set(simple(labels.get(k)),labels.get(k));
+  }
+  const headerLabel = name => aliases.get(simple(name)) ?? name;
+  const headerKey = name => simple(headerLabel(name));
+  function nestedValue(record, key) {
+    const label = labels.get(key);
+    if (key === 'sourceRowNumber') return record.sourceData?.[label] ?? record.sourceKey ?? '';
+    for (const obj of [record.extra,record.sourceData]) {
+      if (!obj || typeof obj !== 'object') continue;
+      const direct = obj[legacy[key]] ?? obj[label];
+      if (direct != null) return direct;
+      const alias = Object.keys(obj).find(name=>headerKey(name) === headerKey(label));
+      if (alias !== undefined) return obj[alias];
     }
+    return '';
+  }
+  function value(record, key) {
+    if (key === 'num') return String(record.num ?? '').replace(/^(\d+)[.,]0+$/, '$1');
+    if (Object.hasOwn(legacy,key) || key === 'sourceRowNumber') {
+      const v = record[key] ?? nestedValue(record,key);
+      if (key === 'nobility' && (v === 'true' || v === 'false')) return v === 'true' ? 'Да' : 'Нет';
+      return typeof v === 'boolean' ? (v ? 'Да' : 'Нет') : v;
+    }
+    if (key === 'owner') return [record.surname, record.name, record.patronymic].filter(Boolean).join(' ');
     return record[key] ?? '';
   }
   function number(value) {
@@ -83,14 +140,15 @@ const EstateTable = (() => {
       included: areas.length, missing: rows.length - areas.length };
   }
   function csv(rows) {
+    const ordered = [columns[1],columns[0],...columns.slice(2)];
     const cell = v => {
       let text = typeof v === 'number' ? String(v).replace('.', ',') : String(v ?? '');
       // Keep spreadsheet applications from treating imported text as formulas.
       if (typeof v !== 'number' && /^\s*[=+\-@]/.test(text)) text = "'" + text;
       return '"' + text.replace(/"/g, '""') + '"';
     };
-    return '\uFEFF' + [columns.map(c => cell(c.label)).join(';'),
-      ...rows.map(r => columns.map(c => cell(value(r, c.key))).join(';'))].join('\r\n');
+    return '\uFEFF' + [ordered.map(c => cell(c.label)).join(';'),
+      ...rows.map(r => ordered.map(c => cell(value(r, c.key))).join(';'))].join('\r\n');
   }
-  return { columns, normalize, value, number, active, select, facets, statistics, csv };
+  return { columns, legacy, labels, headerLabel, headerKey, nestedValue, normalize, value, number, active, select, facets, statistics, csv };
 })();

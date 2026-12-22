@@ -34,9 +34,10 @@ test("import preserves textual estate identifiers, sources, notes, and extra col
   assert.equal(result.records[0].notes, "Заметка");
   assert.equal(result.records[0].rank, "Советник");
   assert.equal(
-    result.records[0].extra["Фамилия супруга (если указано)"],
+    result.records[0].extra["Фамилия супруга"],
     "Петров",
   );
+  assert.equal(result.records[0].sourceData["Фамилия супруга (если указано)"], "Петров");
   assert.equal(result.records[0].settlementId, "uktus");
   assert.equal(result.records[0].sex, "Не определено");
 });
@@ -59,7 +60,7 @@ test("row errors preserve all rows, source values, and actionable warnings", () 
       headers,
       [1, "a", 12],
       [1, "b", 13],
-      [716, "Зырянов", "166,(6)"],
+      [716, "Зырянов", "166,(x)"],
       [null, "Без номера", 50],
     ]),
   );
@@ -68,7 +69,7 @@ test("row errors preserve all rows, source values, and actionable warnings", () 
   assert.match(result.records[1].num, /дубликат/);
   assert.equal(result.records[2].num, "716");
   assert.equal(result.records[2].area_sazh, null);
-  assert.equal(result.records[2].sourceData["Площадь (кв. саж.)"], "166,(6)");
+  assert.equal(result.records[2].sourceData["Площадь (кв. саж.)"], "166,(x)");
   assert.equal(result.records[2].issues[0].field, "area_sazh");
   assert.equal(result.records[3].issues[0].field, "num");
   assert.equal(result.warnings.length, 3);

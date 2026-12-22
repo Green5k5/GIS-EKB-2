@@ -19,8 +19,8 @@ test("map search matches fragments in any order and checks every word", () => {
 });
 
 test("estate popup includes an escaped street and handles missing names", () => {
-  assert.match(context.estatePopupHtml({ street: "А & Б" }), /Улица<\/span><span>А &amp; Б/);
-  assert.match(context.estatePopupHtml({}), /Улица<\/span><span>Не указана/);
+  assert.match(context.estatePopupHtml({ street: "А & Б" }), /Улица \/ часть города<\/span><span>А &amp; Б/);
+  assert.match(context.estatePopupHtml({}), /Улица \/ часть города<\/span><span>Не указана/);
 });
 
 test("estate popup uses the archival plan of the settlement", () => {

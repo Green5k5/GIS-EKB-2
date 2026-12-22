@@ -140,6 +140,11 @@ test("workspace: isolated end-to-end import, edits, conflicts, publication, back
     assert.ok(withNew.records.find((r) => r.id === added.id).plotId);
     await call("/records/" + added.id, { method: "DELETE" });
     assert.equal((await call("")).records.length, 2);
+    const archived = await call("/archive");
+    assert.ok(archived.records.some(r=>r.id===added.id));
+    await call("/archive/records/"+added.id,{method:"POST"});
+    assert.equal((await call("")).records.find(r=>r.id===added.id).num,"3");
+    await call("/records/"+added.id,{method:"DELETE"});
     const image = await call("/image", {
       method: "POST",
       raw: true,
@@ -174,6 +179,17 @@ test("workspace: isolated end-to-end import, edits, conflicts, publication, back
     const firstRelease = (
       await call("/publish", { method: "POST", body: { note: "Initial" } })
     ).id;
+    const live = await call("/versions/"+firstRelease);
+    assert.equal(live.overlays[0].id,overlay.id);
+    await call("/overlays/"+overlay.id,{method:"DELETE"});
+    assert.equal((await call("")).overlays.length,0);
+    const planArchive = await call("/archive");
+    assert.equal(planArchive.plans[0].name,"Пробный план");
+    await call("/archive/plans/"+planArchive.plans[0].id,{method:"POST"});
+    assert.deepEqual((await call("")).overlays,live.overlays);
+    const releases = (await call("")).releases.length;
+    await call("/restore/"+firstRelease,{method:"POST",body:{draftOnly:true}});
+    assert.equal((await call("")).releases.length,releases);
     // Replacing pixels must not alter geographic registration or published images.
     const beforeReplacement = (await call("")).overlays.find(
       (o) => o.id === overlay.id,
@@ -411,7 +427,7 @@ test("workspace: isolated end-to-end import, edits, conflicts, publication, back
     assert.equal(prepared.status, "ready");
     const partial = await batch(
       table([
-        ["716", "Зырянов", "166,(6)"],
+        ["716", "Зырянов", "166,(x)"],
         ["717", "Сосед", 99],
       ]),
     );
@@ -423,7 +439,7 @@ test("workspace: isolated end-to-end import, edits, conflicts, publication, back
     });
     const suspect = (await call("")).records.find((r) => r.num === "716");
     assert.equal(suspect.area_sazh, null);
-    assert.equal(suspect.sourceData["Площадь (кв. саж.)"], "166,(6)");
+    assert.equal(suspect.sourceData["Площадь (кв. саж.)"], "166,(x)");
     assert.ok(suspect.issues.length);
     await call("/records/" + suspect.id, {
       method: "PATCH",
@@ -482,6 +498,23 @@ test("workspace: isolated end-to-end import, edits, conflicts, publication, back
       body: { planIds: remaining.map((o) => o.sourceFileId) },
     });
     assert.ok((await call("")).overlays.some((o) => o.name === "b"));
+    await call("/publish",{method:"POST",body:{note:"Перед сверкой"}});
+    const beforeExcel = await call("?view=editor");
+    const [first] = beforeExcel.records;
+    const edits = [
+      {action:"create",changes:{num:"excel-123",settlementId:first.settlementId,name:"Анна"}},
+      {action:"archive",id:first.id},
+    ];
+    const applySheet = rows => call("/records/bulk",{method:"PATCH",body:{revision:beforeExcel.revision,rows}});
+    await assert.rejects(applySheet([...edits, {action:"archive",id:first.id}]));
+    assert.deepEqual((await call("?view=editor")).records,beforeExcel.records);
+    await applySheet(edits);
+    const afterExcel = await call("?view=editor");
+    const stale = await request(root+"/publish",{method:"POST",body:{revision:beforeExcel.revision}});
+    assert.equal(stale.response.status,409);
+    assert.deepEqual(afterExcel.removedRecords.map(r=>r.id),[first.id]);
+    assert.ok(afterExcel.changedRecordFields[afterExcel.records.find(r=>r.num==="excel-123").id].added);
+    assert.ok((await request("/api/public/bootstrap")).result.records.some(r=>r.id===first.id));
     assert.equal((await fetch(base + "/.env")).status, 404);
     assert.equal((await fetch(base + "/server/gis-ekb.sqlite")).status, 404);
     assert.equal(

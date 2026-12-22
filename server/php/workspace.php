@@ -11,7 +11,7 @@ function currentWorkspace(string $view = ''): array
     $draft = $latest && !$matchesRelease ? decode($serialized) : [];
     $summary = [
         'hasChanges'=>!$latest || (!$matchesRelease && $published != $draft),
-        'releases'=>all('SELECT id,created_at AS createdAt,note FROM releases ORDER BY id DESC LIMIT 30'),
+        'releases'=>all('SELECT id,created_at AS createdAt,note FROM releases ORDER BY id DESC'),
         'importProcessor'=>'browser',
     ];
     if ($view === 'overview') {
@@ -27,6 +27,7 @@ function currentWorkspace(string $view = ''): array
     $changedRecordFields = [];
     foreach ($draft['records'] ?? [] as $row) {
         $previous = $publishedRecords[$row['id']] ?? [];
+        unset($publishedRecords[$row['id']]);
         $plotId = $row['plotId'];
         $changedGeometry = $plotId !== null &&
             ($draftPlots[$plotId]['geometry'] ?? null) != ($publishedPlots[$plotId]['geometry'] ?? null);
@@ -35,6 +36,7 @@ function currentWorkspace(string $view = ''): array
         if ($fields) $changedRecordFields[$row['id']] = $fields;
     }
     $editor = [
+        'removedRecords'=>array_values($publishedRecords),
         'changedRecordIds'=>array_keys($changedRecordFields),
         'changedRecordFields'=>(object) $changedRecordFields,
         'revision'=>revision(),
@@ -147,11 +149,42 @@ function batchOperation(string $id, string $action, string $file, string $method
     respond($result, $status);
 }
 
+function ensurePlanArchive(): void
+{
+    db()->exec("CREATE TABLE IF NOT EXISTS plan_archive (id INTEGER PRIMARY KEY AUTOINCREMENT, original_id INTEGER NOT NULL, name TEXT NOT NULL, file_url TEXT NOT NULL, settlement_id TEXT, bounds_json TEXT NOT NULL, sort_order INTEGER, opacity REAL, visible INTEGER, rotation REAL, crop_json TEXT, archived_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+}
+
 function workspace(string $route, string $method): never
 {
     if ($route === '' && $method === 'GET') {
         $view = $_GET['view'] ?? '';
         respondCompressed(currentWorkspace(is_string($view) ? $view : ''));
+    }
+    if (preg_match('~^/versions/(\d+)$~D', $route, $m) && $method === 'GET') {
+        $row = one('SELECT snapshot_json FROM releases WHERE id=?', [(int) $m[1]]);
+        if (!$row) fail('Версия не найдена.', 404);
+        respondCompressed(json_decode($row['snapshot_json'], false, 512, JSON_THROW_ON_ERROR));
+    }
+    if ($route === '/archive' && $method === 'GET') {
+        ensurePlanArchive();
+        respondCompressed(['records'=>all("SELECT r.id,r.num,r.surname,r.name,r.patronymic,r.street,r.updated_at AS archivedAt,s.name AS city FROM records r JOIN settlements s ON s.id=r.settlement_id WHERE r.status='archived' ORDER BY r.updated_at DESC,r.id DESC"), 'plans'=>all("SELECT id,name,archived_at AS archivedAt FROM plan_archive ORDER BY id DESC")]);
+    }
+    if (preg_match('~^/archive/(records|plans)/(\d+)$~D', $route, $m) && $method === 'POST') {
+        $id = (int) $m[2];
+        transaction(static function () use ($id, $m) {
+            if ($m[1] === 'records') {
+                if (one("SELECT a.id FROM records a JOIN records b ON b.settlement_id=a.settlement_id AND b.status='active' AND b.num=a.num WHERE a.id=?", [$id])) throw new InvalidArgumentException('В этом поселении уже есть усадьба с таким номером.');
+                if (!query("UPDATE records SET status='active',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='archived'", [$id])->rowCount()) throw new InvalidArgumentException('Запись не найдена в архиве.');
+                query("UPDATE plots SET status='active' WHERE id=(SELECT plot_id FROM records WHERE id=?)", [$id]);
+                query("UPDATE settlements SET active=1 WHERE id=(SELECT settlement_id FROM records WHERE id=?)", [$id]);
+            } else {
+                ensurePlanArchive();
+                if (one("SELECT a.id FROM plan_archive a JOIN historical_overlays o ON o.id=a.original_id OR (o.name=a.name AND o.settlement_id IS a.settlement_id) WHERE a.id=?", [$id])) throw new InvalidArgumentException('Такой план уже есть на карте.');
+                if (!query("INSERT INTO historical_overlays(id,name,file_url,settlement_id,bounds_json,sort_order,opacity,visible,rotation,crop_json) SELECT original_id,name,file_url,settlement_id,bounds_json,sort_order,opacity,visible,rotation,crop_json FROM plan_archive WHERE id=?", [$id])->rowCount()) throw new InvalidArgumentException('План не найден в архиве.');
+                query('DELETE FROM plan_archive WHERE id=?', [$id]);
+            }
+        });
+        respond(['ok'=>true]);
     }
     if ($route === '/image.png' && $method === 'GET') downloadImage($_GET['fileUrl'] ?? '', $_GET['name'] ?? 'План');
     if ($route === '/images/copy' && $method === 'POST') respond(copyImage(jsonBody()['fileUrl'] ?? ''), 201);
@@ -209,15 +242,23 @@ function workspace(string $route, string $method): never
         $id = isset($m[1]) ? (int) $m[1] : null;
         if ($method === 'DELETE') {
             if (!$id) fail('Карта не найдена.', 404);
-            query('DELETE FROM historical_overlays WHERE id=?', [$id]);
+            transaction(static function () use ($id) {
+                ensurePlanArchive();
+                if (!query("INSERT INTO plan_archive(original_id,name,file_url,settlement_id,bounds_json,sort_order,opacity,visible,rotation,crop_json) SELECT id,name,file_url,settlement_id,bounds_json,sort_order,opacity,visible,rotation,crop_json FROM historical_overlays WHERE id=?", [$id])->rowCount()) throw new InvalidArgumentException('План не найден.');
+                query('DELETE FROM historical_overlays WHERE id=?', [$id]);
+            });
             respond(['ok'=>true]);
         }
         $body = jsonBody();
         respond(['id'=>transaction(static fn() => saveOverlay($id, $body))], $id ? 200 : 201);
     }
     if ($route === '/publish' && $method === 'POST') {
-        $note = (string) (jsonBody()['note'] ?? 'Публикация из мастерской карты');
-        respond(['id'=>transaction(static fn() => publish($note))], 201);
+        $body = jsonBody();
+        respond(['id'=>transaction(static function () use ($body) {
+            if (isset($body['revision']) && $body['revision'] !== revision())
+                fail('Черновик изменился. Откройте сравнение заново.', 409);
+            return publish((string) ($body['note'] ?? 'Публикация из мастерской карты'));
+        })], 201);
     }
     if ($route === '/reset' && $method === 'POST') {
         $copy = backup();
@@ -232,9 +273,10 @@ function workspace(string $route, string $method): never
         $release = one('SELECT id,snapshot_json FROM releases WHERE id=?', [(int) $m[1]]);
         if (!$release) fail('Версия не найдена.', 422);
         $copy = backup();
-        transaction(static function () use ($release) {
+        $draftOnly = (jsonBody()['draftOnly'] ?? false) === true;
+        transaction(static function () use ($release, $draftOnly) {
             restoreSnapshot(decode($release['snapshot_json']));
-            publish('Восстановлена версия №' . $release['id']);
+            if (!$draftOnly) publish('Восстановлена версия №' . $release['id']);
         });
         respond(['ok'=>true, 'backup'=>$copy]);
     }

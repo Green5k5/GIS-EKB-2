@@ -189,6 +189,8 @@ function revision(): string
     return hash('sha256', encode([
         all('SELECT * FROM records ORDER BY id'), all('SELECT * FROM plots ORDER BY id'),
         all('SELECT * FROM site_content ORDER BY key'), all('SELECT * FROM historical_overlays ORDER BY id'),
+        all('SELECT * FROM settlements ORDER BY id'), all('SELECT * FROM historical_features ORDER BY id'),
+        all('SELECT * FROM glossary_terms ORDER BY id'), all('SELECT * FROM workspace_warnings ORDER BY id'),
     ]));
 }
 

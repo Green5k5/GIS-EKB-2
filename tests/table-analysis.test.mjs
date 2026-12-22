@@ -55,7 +55,7 @@ test('statistics exclude nonpositive/missing areas and CSV exports every selecte
   assert.ok(csv.includes('"2a"')); assert.ok(csv.includes("\"'=SUM(1;2)\""));
   assert.ok(csv.includes('"Text; ""quoted""\nnext line"'));
   assert.equal(csv.match(/next line"/g).length, 251);
-  assert.ok(csv.includes('"Широта"')); assert.ok(csv.includes('"Примечания"'));
+  assert.ok(csv.includes('"Широта"')); assert.ok(csv.includes('"Примечание"'));
   assert.ok(model.csv([{ area_sazh: 12.5 }]).includes('"12,5"'));
 });
 
@@ -87,4 +87,49 @@ test('a new AI answer clears previous table conditions; an empty answer stays em
   assert.equal(vm.runInContext('tableRows.length', context), 0);
   context.clearTableAIScope();
   assert.equal(vm.runInContext('tableRows.length', context), 2569);
+});
+
+test('workbook headers are independent attributes, including zero and false in legacy records', () => {
+  const row = {num:'1.0',extra:{'Ранг согласно табели':3,'Дворянство':false,Аршин:0},
+    sourceData:{'Порядковый номер строки в таблице':10,'Имя супруга (если указано)':'Иван','Класс':2}};
+  const headers = model.csv([row]).split('\r\n')[0];
+  assert.ok(headers.startsWith('\uFEFF"Поселение";"№ усадьбы";"Порядковый номер строки в таблице"'));
+  assert.doesNotMatch(headers,/Дополнительные сведения|Исходные данные/);
+  assert.equal(model.value(row,'rankClass'),3);
+  assert.equal(model.value(row,'num'),'1');
+  assert.equal(model.value(row,'nobility'),'Нет');
+  assert.equal(model.value(row,'arshin'),0);
+  assert.equal(model.value(row,'sourceRowNumber'),10);
+  assert.equal(model.value(row,'spouseName'),'Иван');
+  assert.equal(model.value({extra:{Класс:7}},'rankClass'),7);
+  assert.equal(model.value({extra:{'Имя супруга':''},sourceData:row.sourceData},'spouseName'),'');
+});
+
+test('editor saves individual workbook attributes without overwriting neighbors', async () => {
+  globalThis.EstateTable = model;
+  try {
+    const {mergeExtraColumnEdits,withExtraColumns} = await import('../server/admin/editor-table.js');
+    const original = {extra:{'Ранг согласно табели':7,'Аршин':0},sourceData:{Источник:'Фонд 1'}};
+    const changes = mergeExtraColumnEdits({rankClass:'8',sourceRowNumber:'121',nobility:'false'},original.extra,original.sourceData);
+    assert.deepEqual(changes.extra,{'Ранг согласно табели':'8','Аршин':0,'Дворянство':false});
+    assert.deepEqual(changes.sourceData,{Источник:'Фонд 1','Порядковый номер строки в таблице':'121'});
+    const restored = withExtraColumns({...original,...changes});
+    assert.equal(restored.rankClass,'8');
+    assert.equal(restored.nobility,false);
+    assert.equal(original.extra['Ранг согласно табели'],7);
+  } finally {delete globalThis.EstateTable;}
+});
+
+test('draft attributes appear once after the chosen columns without changing preferences', async () => {
+  globalThis.EstateTable = model;
+  try {
+    const { estateDisplayColumns, changedEstateColumns } = await import('../server/admin/editor-table.js');
+    const visible = new Set(['num', 'source']);
+    const display = records => estateDisplayColumns(visible, records,
+      row => changedEstateColumns(row, {}, row.changes)).map(column => column.key);
+    const edited = { changes: { surname: '', area_sazh: 0, notes: 'new' } };
+    assert.deepEqual(display([edited, edited]), ['num', 'source', 'surname', 'area_sazh', 'notes']);
+    assert.deepEqual(display([{ changes: {} }]), ['num', 'source']);
+    assert.deepEqual([...visible], ['num', 'source']);
+  } finally { delete globalThis.EstateTable; }
 });

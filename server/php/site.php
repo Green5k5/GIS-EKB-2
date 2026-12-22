@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 const FILTER_FIELDS = ['settlement','num','street','buildingType','surname','name','patronymic',
     'soslovie','familyStatus','sex','serviceType','rank','position','servicePlace','registrationPlace'];
-const TABLE_FIELDS = [...FILTER_FIELDS,'owner','area_sazh','source','scanUrl','notes','extra','sourceData','lat','lng','id'];
+const TABLE_FIELDS = [...FILTER_FIELDS,'owner','area_sazh','source','scanUrl','notes', "spouseSurname", "spouseName", "spousePatronymic", "nobility", "rankClass", "serviceStatus", "awards", "institutionName", "arshin", "quarter", "institutionType", "sourceRowNumber", "lat",'lng','id'];
 const GLOSSARY_ICONS = [
     ['book','Книга'], ['people','Люди','Сословно-профессиональные группы'],
     ['map','Карта','Городская среда и топонимика'], ['factory','Завод','Производство'],
@@ -39,7 +39,7 @@ function siteConfiguration(array $snapshot): array
         'filters'=>$content['filters'] ?? $defaults['filters'],
         'areaFilter'=>$content['areaFilter'] ?? $defaults['areaFilter'],
         'areaFilterTitle'=>$content['areaFilterTitle'] ?? 'Площадь усадьбы',
-        'tableFilters'=>$content['tableFilters'] ?? TABLE_FIELDS,
+        'tableFilters'=>array_values(array_intersect($content['tableFilters'] ?? TABLE_FIELDS, TABLE_FIELDS)),
         'tableFields'=>TABLE_FIELDS, 'filterFields'=>FILTER_FIELDS,
         'texts'=>array_replace($defaults['texts'], $content['texts'] ?? []),
     ];

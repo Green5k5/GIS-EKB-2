@@ -278,7 +278,7 @@ const estatePlans = {
 function estatePlanRows(item) {
   const key = ({ "Екатеринбург": "ekb", "Уктус": "uktus", "Нижне-Исетск": "ni" })[item.settlement] || item.settlementId;
   return [
-    ["Улица", item.street || "Не указана"],
+    ["Улица / часть города", item.street || "Не указана"],
     ["На плане", key === "ekb" ? window.planStreetLabel?.(item.street) : null],
     ["Исторический план", item.planVersion || estatePlans[key]]
   ];
@@ -292,13 +292,13 @@ function estatePopupHtml(item) {
     ["Владелец", fullName],
     ["Поселение", item.settlement],
     ...estatePlanRows(item),
-    ["Тип", item.buildingType],
-    ["Сословие", item.soslovie],
-    ["Семейное положение", item.familyStatus],
+    ["Усадебные постройки, назначение участка", item.buildingType],
+    ["Сословно-профессиональная принадлежность", item.soslovie],
+    ["Семейное положение (для женщин)", item.familyStatus],
     ["Чин", item.rank],
     ["Место приписки", item.registrationPlace],
     ["Место службы", item.servicePlace],
-    ["Площадь", item.area_sazh ? `${item.area_sazh} саж.` : ""],
+    ["Площадь участка (кв. саж.)", item.area_sazh == null ? "" : String(item.area_sazh)],
     ["Источник", formatArchiveSource(item.source)]
   ].forEach(row => {
     if (row[1]) {

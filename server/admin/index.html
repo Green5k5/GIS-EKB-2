@@ -10,7 +10,7 @@
         if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
       } catch {}
     </script>
-    <link rel="stylesheet" href="/admin/admin.css?v=excel-1" />
+    <link rel="stylesheet" href="/admin/admin.css?v=studio-7" />
   </head>
   <body>
     <section id="login" class="login-screen">
@@ -62,16 +62,12 @@
             ><button data-view="history" aria-label="История публикаций">
               <i aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#history" width="100%" height="100%"></use></svg></i><span>История публикаций</span>
             </button>
+            <button data-view="archive" aria-label="Архив"><i aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 4h18v5H3zM5 9v11h14V9M9 13h6"/></svg></i><span>Архив</span></button>
           </nav>
-          <div class="sidebar-tip">
-            <span>✧</span>
-            <h3>От файлов — к карте</h3>
-            <p>
-              Загрузите папку с таблицей и контурами. Остальное мы соберём вместе.
-            </p>
-            <button class="text-button" data-view="import">
-              Добавить набор →
-            </button>
+          <div class="sidebar-tip studio-tip">
+            <h3>Перед публикацией</h3>
+            <p>Проверьте, что увидят посетители после публикации.</p>
+            <button id="reviewDraft" class="text-button">Сравнить с сайтом →</button>
           </div>
         </div>
         <div class="sidebar-bottom">
@@ -95,7 +91,7 @@
           </div>
           <div class="top-actions">
             <button type="button" class="admin-theme" aria-label="Тёмная тема"></button>
-            <span id="publishState" class="save-state">● Данные сохранены</span>
+            <button id="publishState" class="save-state" title="Сравнить черновик с сайтом">● Данные сохранены</button>
             <a href="/" target="_blank" rel="noopener" class="secondary compact site-link">Открыть сайт ↗</a>
             <button class="primary compact" id="publishButton">
               Опубликовать ↗
@@ -108,8 +104,7 @@
               <p class="eyebrow">ВАШ ИСТОРИЧЕСКИЙ ГОРОД</p>
               <h1>Карта и усадьбы<span class="title-dot">.</span></h1>
               <p class="muted">
-                Выберите участок на карте, чтобы посмотреть или изменить его
-                историю.
+                Нажмите на участок, чтобы открыть карточку. Правая кнопка мыши открывает быстрые действия.
               </p>
             </div>
             <button class="secondary" id="newRecord">
@@ -158,7 +153,7 @@
                   ><span>⌕</span
                   ><input
                     id="search"
-                    placeholder="Номер, имя или улица"
+                    placeholder="№12, имя, улица или источник"
                     aria-label="Поиск усадеб"
                 /></label>
                 <div class="filter-row">
@@ -174,7 +169,7 @@
               </div>
               <div id="recordList" class="record-list"></div>
               <div class="browser-footer">
-                Нажмите на усадьбу для редактирования
+                Выберите усадьбу или откройте меню правой кнопкой
               </div>
             </aside>
             <div class="map-pane">
@@ -210,49 +205,47 @@
           <div class="page-heading">
             <div>
               <p class="eyebrow">ДОБАВИТЬ В КОЛЛЕКЦИЮ</p>
-              <h1>Из папки — на карту<span class="title-dot">.</span></h1>
+              <h1>Загрузка данных<span class="title-dot">.</span></h1>
               <p class="muted">
-                Привычные файлы. Автоматическое сопоставление. Всё под вашим
-                контролем.
+                Один Excel открывает сверку записей. Таблица вместе с планами или контурами открывает проверку набора.
               </p>
             </div>
-            <button type="button" class="primary" id="excelOpen">Обновить из Excel</button>
+            <button id="reviewData" class="secondary compact">Посмотреть изменения в данных</button>
           </div>
-          <dialog id="excelReview" aria-labelledby="excelTitle">
+          <section id="excelReview" hidden aria-labelledby="excelTitle">
             <div class="excel-bar">
-              <h2 id="excelTitle">Сверка с рабочей базой</h2>
-              <button id="excelClose">Закрыть</button>
+              <h2 id="excelTitle">Сверка Excel</h2>
+              <strong id="excelFilename"></strong>
+              <button id="excelClose" class="secondary">Выбрать другой файл</button>
             </div>
             <div class="excel-bar">
-              <input type="file" id="excelFile" aria-label="Файл Excel" accept=".xlsx,.xls" />
+              <select id="excelBase" aria-label="С чем сравнить Excel">
+                <option value="draft">Рабочий черновик</option>
+                <option value="published">Опубликованная версия</option>
+              </select>
               <select id="excelSheet" aria-label="Лист" hidden></select>
               <select id="excelTown" aria-label="Поселение для листа" hidden></select>
               <button id="excelCompare" hidden>Сравнить заново</button>
+              <button class="secondary" id="excelBundle">Перейти к загрузке набора</button>
             </div>
             <p id="excelStatus" role="status"></p>
             <div id="excelResults" hidden>
               <div class="excel-bar">
-                <select id="excelFilter" aria-label="Результат сверки">
-                  <option value="changes">Все изменения</option>
-                  <option value="manual">С ручными правками</option>
-                  <option value="issues">Требуют проверки</option>
-                  <option value="same">Без изменений</option>
+                <select id="excelMode" aria-label="Режим загрузки">
+                  <option value="add">Только добавление</option>
+                  <option value="delete">Только удаление</option>
+                  <option value="replace">Полностью заменить</option>
                 </select>
-                <select id="excelField" aria-label="Поле"></select>
-                <input type="search" id="excelQuery" placeholder="Номер, владелец, значение" aria-label="Поиск по результатам" />
-                <button id="excelAll">Выбрать найденные</button>
-                <button id="excelNone">Снять выбор</button>
+                <span id="excelCounts"></span>
+                <button class="primary" id="excelApply">Применить к черновику</button>
               </div>
-              <div class="excel-scroll"><table>
-                <thead><tr><th>Внести</th><th>Строка</th><th>Усадьба</th><th>Поле или причина</th><th>В базе</th><th>В Excel</th></tr></thead>
-                <tbody id="excelRows"></tbody>
-              </table></div>
-              <div class="excel-bar">
-                <button id="excelPrev">Назад</button><span id="excelPage"></span><button id="excelNext">Далее</button>
-                <button class="primary" id="excelApply">Принять выбранные</button>
-              </div>
+              <p class="muted" id="excelHint"></p>
+              <details id="excelWarnings"><summary></summary><ol></ol></details>
+              <details id="excelBlanks" hidden><summary></summary><ol></ol></details>
+              <p id="excelEmpty" hidden></p>
+              <div id="excelTable"></div>
             </div>
-          </dialog>
+          </section>
           <div class="steps">
             <div id="step1" class="current"><b>1</b> Выберите файлы</div>
             <span>——</span>
@@ -270,7 +263,7 @@
                 aria-label="Загрузка файлов"
               >
                 <span class="upload-glyph" aria-hidden="true"><svg class="admin-icon" width="22" height="22" aria-hidden="true" focusable="false"><use href="/assets/admin-icons.svg?v=1#upload" width="100%" height="100%"></use></svg></span>
-                <h2>Перетащите сюда папку</h2>
+                <h2>Перетащите сюда Excel, файлы или папку</h2>
                 <p>или выберите её на компьютере</p>
                 <button id="chooseFolder" class="primary" type="button">
                   Выбрать папку
@@ -313,31 +306,27 @@
             </div>
             <aside class="how-card">
               <p class="eyebrow">КАК ЭТО РАБОТАЕТ</p>
-              <h2>Всё нужное уже<br />в ваших файлах</h2>
+              <h2>Как добавить данные</h2>
               <div>
                 <span>01</span>
                 <p>
-                  <strong>Таблица Excel</strong>Номера усадеб, владельцы и
-                  сведения из источников.
+                  <strong>Исправить записи</strong>Перетащите Excel, выберите режим и проверьте изменения перед сохранением в черновик.
                 </p>
               </div>
               <div>
                 <span>02</span>
                 <p>
-                  <strong>Контуры участков</strong>Комплект SHP, DBF и PRJ. Мы
-                  найдём связь с таблицей.
+                  <strong>Добавить усадьбы</strong>В окне сверки выберите «Перейти к импорту набора». При наличии контуров добавьте SHP, DBF и PRJ.
                 </p>
               </div>
               <div>
                 <span>03</span>
                 <p>
-                  <strong>Старые планы</strong>GeoTIFF займёт своё место по
-                  сохранённым координатам.
+                  <strong>Разместить план</strong>GeoTIFF с координатами разместится автоматически. Обычный скан можно подогнать вручную в разделе «Старые планы».
                 </p>
               </div>
               <p class="note">
-                ✧ Добавьте проект QGIS (.qgz), чтобы перенести настроенные связи
-                между слоями.
+                Сначала данные попадают в черновик. Сравните его с сайтом в истории публикаций и только затем опубликуйте.
               </p>
             </aside>
           </div>
@@ -414,8 +403,7 @@
               <p class="eyebrow">ГОРОД В РАЗНЫЕ ГОДЫ</p>
               <h1>Старые планы<span class="title-dot">.</span></h1>
               <p class="muted">
-                Совмещайте планы с современной картой и открывайте историю слоя
-                за слоем.
+                Выберите план для совмещения с картой. Видимость на сайте изменится после публикации.
               </p>
             </div>
             <button id="addImage" class="primary">
@@ -427,9 +415,16 @@
               hidden
             />
           </div>
+          <div class="studio-bar"><input id="planSearch" type="search" aria-label="Найти план" placeholder="Название или поселение"><select id="planFilter" aria-label="Видимость планов"><option value="">Все планы</option><option value="yes">Включённые</option><option value="no">Скрытые</option></select><span id="planCount" class="muted"></span></div>
           <div id="layerGrid" class="layer-grid"></div>
         </section>
         <section id="editorView" class="view" hidden></section>
+        <section id="archiveView" class="view" hidden>
+          <div class="page-heading"><div><h1>Архив</h1><p class="muted">Восстановленные объекты вернутся в рабочую версию. Посетители увидят изменения после публикации.</p></div></div>
+          <div class="studio-bar"><input type="search" id="archiveSearch" placeholder="Номер, владелец, улица или план" aria-label="Поиск в архиве"><select id="archiveFilter" aria-label="Тип объекта"><option value="">Все объекты</option><option value="records">Усадьбы</option><option value="plans">Планы</option></select><span id="archiveSummary" role="status"></span></div>
+          <div id="archiveRows" class="release-list"></div>
+          <button class="secondary" id="archiveMore" hidden>Показать ещё</button>
+        </section>
         <section id="historyView" class="view" hidden>
           <div class="page-heading">
             <div>
@@ -441,17 +436,18 @@
               </p>
             </div>
           </div>
+          <div class="studio-bar"><button id="compareVersions" class="primary">Сравнить версии</button><button id="compareLatest" class="secondary">Сравнить черновик с сайтом</button><button id="editLatest" class="text-button">Изменённые усадьбы →</button></div>
           <div id="releaseList" class="release-list"></div>
         </section>
         <footer class="workspace-footer">
           <span>ГИС Екатеринбург</span
-          ><span>История складывается из деталей.</span
+          ><span>Ctrl + S · Сохранить правки</span
           ><span id="footerVersion">Мастерская карты</span>
         </footer>
       </main>
     </div>
     <div id="toast" class="toast" role="status" hidden></div>
-    <dialog id="confirmDialog">
+    <dialog id="confirmDialog" aria-labelledby="dialogTitle" aria-describedby="dialogText">
       <form method="dialog">
         <button type="button" class="dialog-close" data-dialog-cancel aria-label="Закрыть">
           ×
@@ -463,7 +459,7 @@
           >Комментарий<input id="releaseNote" placeholder="Что изменилось?"
         /></label>
         <div class="dialog-actions">
-          <button type="button" class="secondary" data-dialog-cancel>Отмена</button
+          <button type="button" class="secondary" id="dialogCancel" data-dialog-cancel>Отмена</button
           ><button type="submit" id="dialogAccept" class="primary" value="ok">
             Продолжить
           </button>
@@ -500,10 +496,54 @@
     <script src="/js/kartograf/render.js"></script>
     <script src="/js/kartograf/map.js"></script>
     <script src="/js/kartograf/basemap.js?v=first-worker"></script>
-    <script src="/js/kartograf/layers.js?v=20261108-confluences"></script>
+    <script src="/js/kartograf/layers.js?v=studio-7"></script>
     <script src="/js/layers.js?v=20261214-streets"></script>
-    <script src="/js/table-model.js?v=4"></script>
+    <script src="/js/table-model.js?v=excel-1"></script>
     <script src="/js/glossary-icons.js?v=1"></script>
-    <script type="module" src="/admin/admin.js?v=excel-1"></script>
+    <dialog id="versionDiff" aria-labelledby="diffTitle">
+      <div class="studio-bar diff-head"><h2 id="diffTitle">Изменения</h2><button class="primary" id="diffPublish" hidden>Опубликовать ↗</button><button class="secondary" id="diffClose">Закрыть</button></div>
+      <div id="diffVersions" hidden>
+        <label>До<select id="diffFrom"></select></label>
+        <button id="diffSwap" class="secondary" aria-label="Поменять версии местами" title="Поменять версии местами">⇄</button>
+        <label>После<select id="diffTo"></select></label>
+      </div>
+      <p id="diffSummary" role="status"></p>
+      <div id="diffBody" hidden>
+      <div id="diffTabs" aria-label="Виды изменений">
+        <button data-section="records">Усадьбы</button>
+        <button data-section="plans">Планы</button>
+        <button data-section="plots">Контуры и точки</button>
+        <button data-section="all">Все изменения</button>
+      </div>
+      <div id="diffGrid" hidden></div>
+      <section id="diffMaps" hidden>
+        <div class="studio-bar">
+          <button id="diffPrev" class="secondary" aria-label="Предыдущий объект">←</button>
+          <div id="diffPicker">
+            <button type="button" id="diffChoice" aria-expanded="false" aria-controls="diffOptions" aria-haspopup="listbox"></button>
+            <div id="diffMenu" hidden>
+              <input id="diffFind" type="search" placeholder="Поиск по номеру или названию" aria-label="Найти объект">
+              <div id="diffOptions" role="listbox" aria-label="Объекты сравнения"></div>
+            </div>
+            <select id="diffObject" aria-label="Объект сравнения" hidden></select>
+          </div>
+          <button id="diffNext" class="secondary" aria-label="Следующий объект">→</button>
+          <button id="diffFit" class="secondary">Показать целиком</button>
+          <label><input id="diffOpacity" type="checkbox" checked> Как на сайте · 45%</label>
+          <label><input id="diffVertices" type="checkbox" checked> Вершины</label>
+        </div>
+        <div class="compare-pair">
+          <div><h3 id="beforeLabel">До</h3><div id="beforeMap" aria-label="Карта до изменений"></div><p id="beforeCaption"></p></div>
+          <div><h3 id="afterLabel">После · Черновик</h3><div id="afterMap" aria-label="Карта после изменений"></div><p id="afterCaption"></p></div>
+        </div>
+        <div id="diffMetrics"></div>
+      </section>
+      <section id="diffDetails">
+      <div class="studio-bar"><input type="search" id="diffQuery" placeholder="Усадьба, поле или значение" aria-label="Поиск в изменениях"><select id="diffType" aria-label="Вид изменений"><option value="">Все изменения</option><option>Добавлено</option><option>Изменено</option><option>Убрано</option></select><button class="text-button" id="diffEdit">Изменённые усадьбы →</button></div>
+      <div id="diffRows"></div><button class="secondary" id="diffMore" hidden>Показать ещё</button></section>
+      </div>
+    </dialog>
+    <div id="quickActions" hidden></div>
+    <script type="module" src="/admin/admin.js?v=studio-7"></script>
   </body>
 </html>

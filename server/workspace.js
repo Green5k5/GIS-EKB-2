@@ -207,7 +207,14 @@ function applyRecordEdits(db, rows) {
   if (!Array.isArray(rows) || !rows.length) throw new Error("Нет правок таблицы для сохранения.");
   for (const row of rows) {
     const { id, changes } = row || {};
-    if (!Number.isSafeInteger(id) || id < 1 || !changes || Array.isArray(changes) ||
+    const create = row?.action === "create" && id == null;
+    const validId = Number.isSafeInteger(id) && id > 0;
+    if (row?.action === "archive" && validId) {
+      if (!db.prepare("UPDATE records SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='active'").run(id).changes)
+        throw new Error("Усадьба не найдена.");
+      continue;
+    }
+    if ((!create && (!validId || row.action != null)) || !changes || Array.isArray(changes) ||
         typeof changes !== "object" ||
         Object.entries(changes).some(([key, value]) => {
           if (!Object.hasOwn(columns, key) || ["localEdit", "sourceKey", "issues", "plotId"].includes(key)) return true;
@@ -216,7 +223,7 @@ function applyRecordEdits(db, rows) {
         }))
       throw new Error("Некорректные поля таблицы.");
     try {
-      editRecord(db, id, changes, true);
+      editRecord(db, create ? null : id, changes, true);
     } catch (error) {
       throw new Error(`Усадьба ID ${id}. ${error.message}`);
     }
@@ -243,6 +250,10 @@ function revision(db) {
         db.prepare("SELECT * FROM plots ORDER BY id").all(),
         db.prepare("SELECT * FROM site_content ORDER BY key").all(),
         db.prepare("SELECT * FROM historical_overlays ORDER BY id").all(),
+        db.prepare("SELECT * FROM settlements ORDER BY id").all(),
+        db.prepare("SELECT * FROM historical_features ORDER BY id").all(),
+        db.prepare("SELECT * FROM glossary_terms ORDER BY id").all(),
+        db.prepare("SELECT * FROM workspace_warnings ORDER BY id").all(),
       ]),
     )
     .digest("hex");
@@ -337,7 +348,27 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
       const current = snapshot();
       const view = url.searchParams.get("view");
       if (view === "editor") {
+        const release = db.prepare("SELECT snapshot_json FROM releases ORDER BY id DESC LIMIT 1").get();
+        const previous = JSON.parse(release?.snapshot_json || "{}");
+        const records = new Map((previous.records || []).map(row => [row.id, row]));
+        const plots = new Map((previous.plots || []).map(plot => [plot.id, JSON.stringify(plot.geometry)]));
+        const geometry = new Map(current.plots.map(plot => [plot.id, JSON.stringify(plot.geometry)]));
+        const changedRecordFields = {};
+        for (const row of current.records) {
+          const old = records.get(row.id);
+          records.delete(row.id);
+          const fields = {};
+          if (!old) fields.added = true;
+          else for (const [key, value] of Object.entries(row)) {
+            if (key === "localEdit" || (old[key] == null && value === "")) continue;
+            if (JSON.stringify(value) !== JSON.stringify(old[key])) fields[key] = old[key] ?? null;
+          }
+          if (row.plotId && plots.get(row.plotId) !== geometry.get(row.plotId)) fields.geometry = null;
+          if (Object.keys(fields).length) changedRecordFields[row.id] = fields;
+        }
+        const changedRecordIds = Object.keys(changedRecordFields).map(Number);
         await compressedJson(req, res, {
+          removedRecords: [...records.values()], changedRecordFields, changedRecordIds, hasChanges: !!changedRecordIds.length || !!records.size,
           records: current.records, settlements: current.settlements,
           revision: revision(db), site: siteConfiguration(current),
         });
@@ -352,7 +383,7 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
         hasChanges: !latest || latest.snapshot_json !== JSON.stringify(current),
         releases: db
           .prepare(
-            "SELECT id,created_at as createdAt,note FROM releases ORDER BY id DESC LIMIT 30",
+            "SELECT id,created_at as createdAt,note FROM releases ORDER BY id DESC",
           )
           .all(),
       };
@@ -479,8 +510,8 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
         const counts = txn(db, () => {
           for (const s of data.settlements)
             db.prepare(
-              "INSERT INTO settlements(id,slug,name,color,bounds_json,active) VALUES(?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,bounds_json=excluded.bounds_json,active=1",
-            ).run(s.id, s.id, s.name, s.color, JSON.stringify(s.bounds));
+              "INSERT INTO settlements(id,slug,name,color,bounds_json,active) VALUES(?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,bounds_json=COALESCE(excluded.bounds_json,settlements.bounds_json),active=1",
+            ).run(s.id, s.id, s.name, s.color, s.bounds == null ? null : JSON.stringify(s.bounds));
           let created = 0,
             updated = 0,
             kept = 0;
@@ -503,11 +534,9 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
                   ).run(r.id);
             }
           for (const r of data.records) {
-            const existing = db
-              .prepare(
-                "SELECT * FROM records WHERE settlement_id=? AND num=? ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END,id LIMIT 1",
-              )
-              .get(r.settlementId, r.num);
+            const existing = db.prepare(
+              "SELECT * FROM records WHERE settlement_id=? AND num IN (?,?) ORDER BY status<>'active',num<>?,id LIMIT 1"
+            ).get(r.settlementId, r.num, /^\d+$/.test(r.num) ? r.num + ".0" : r.num, r.num);
             if (
               existing?.status === "active" &&
               existing.local_edit &&
@@ -540,7 +569,14 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
               r.lat = lat;
               r.lng = lng;
             }
-            saveRecord(db, r, existing?.id, false);
+            const merged = existing ? toRecord(existing) : {};
+            for (const [field, value] of Object.entries(r)) {
+              if (value == null || value === "" || (field === "sex" && value === "Не определено" && merged.sex)) continue;
+              if (field === "extra" || field === "sourceData") merged[field] = { ...merged[field], ...value };
+              else merged[field] = value;
+            }
+            if (existing) merged.num = existing.num;
+            saveRecord(db, merged, existing?.id, false);
             if (existing) updated++;
             else created++;
           }
@@ -697,6 +733,40 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
       json(res, 200, { ok: true });
       return true;
     }
+    const version = route.match(/^\/versions\/(\d+)$/);
+    if (version && method === "GET") {
+      const row = db.prepare("SELECT snapshot_json FROM releases WHERE id=?").get(Number(version[1]));
+      if (!row) throw new Error("Версия не найдена.");
+      await compressedJson(req, res, JSON.parse(row.snapshot_json));
+      return true;
+    }
+    const archived = route.match(/^\/archive\/(records|plans)\/(\d+)$/);
+    if (route === "/archive" && method === "GET") {
+      db.exec("CREATE TABLE IF NOT EXISTS plan_archive (id INTEGER PRIMARY KEY AUTOINCREMENT, original_id INTEGER NOT NULL, name TEXT NOT NULL, file_url TEXT NOT NULL, settlement_id TEXT, bounds_json TEXT NOT NULL, sort_order INTEGER, opacity REAL, visible INTEGER, rotation REAL, crop_json TEXT, archived_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+      await compressedJson(req, res, {
+        records: db.prepare("SELECT r.id,r.num,r.surname,r.name,r.patronymic,r.street,r.updated_at AS archivedAt,s.name AS city FROM records r JOIN settlements s ON s.id=r.settlement_id WHERE r.status='archived' ORDER BY r.updated_at DESC,r.id DESC").all(),
+        plans: db.prepare("SELECT id,name,archived_at AS archivedAt FROM plan_archive ORDER BY id DESC").all(),
+      });
+      return true;
+    }
+    if (archived && method === "POST") {
+      const id = Number(archived[2]);
+      txn(db, () => {
+        if (archived[1] === "records") {
+          if (db.prepare("SELECT a.id FROM records a JOIN records b ON b.settlement_id=a.settlement_id AND b.status='active' AND b.num=a.num WHERE a.id=?").get(id)) throw new Error("В этом поселении уже есть усадьба с таким номером.");
+          if (!db.prepare("UPDATE records SET status='active',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='archived'").run(id).changes) throw new Error("Запись не найдена в архиве.");
+          db.prepare("UPDATE plots SET status='active' WHERE id=(SELECT plot_id FROM records WHERE id=?)").run(id);
+          db.prepare("UPDATE settlements SET active=1 WHERE id=(SELECT settlement_id FROM records WHERE id=?)").run(id);
+        } else {
+          db.exec("CREATE TABLE IF NOT EXISTS plan_archive (id INTEGER PRIMARY KEY AUTOINCREMENT, original_id INTEGER NOT NULL, name TEXT NOT NULL, file_url TEXT NOT NULL, settlement_id TEXT, bounds_json TEXT NOT NULL, sort_order INTEGER, opacity REAL, visible INTEGER, rotation REAL, crop_json TEXT, archived_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+          if (db.prepare("SELECT a.id FROM plan_archive a JOIN historical_overlays o ON o.id=a.original_id OR (o.name=a.name AND o.settlement_id IS a.settlement_id) WHERE a.id=?").get(id)) throw new Error("Такой план уже есть на карте.");
+          if (!db.prepare("INSERT INTO historical_overlays(id,name,file_url,settlement_id,bounds_json,sort_order,opacity,visible,rotation,crop_json) SELECT original_id,name,file_url,settlement_id,bounds_json,sort_order,opacity,visible,rotation,crop_json FROM plan_archive WHERE id=?").run(id).changes) throw new Error("План не найден в архиве.");
+          db.prepare("DELETE FROM plan_archive WHERE id=?").run(id);
+        }
+      });
+      json(res, 200, { ok: true });
+      return true;
+    }
     const rm = route.match(/^\/records(?:\/(\d+))?$/);
     if (rm && ["POST", "PATCH", "DELETE"].includes(method)) {
       const id = Number(rm[1]) || null;
@@ -721,7 +791,11 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
     if (om && ["POST", "PATCH", "DELETE"].includes(method)) {
       const id = Number(om[1]) || null;
       if (method === "DELETE") {
-        db.prepare("DELETE FROM historical_overlays WHERE id=?").run(id);
+        txn(db, () => {
+          db.exec("CREATE TABLE IF NOT EXISTS plan_archive (id INTEGER PRIMARY KEY AUTOINCREMENT, original_id INTEGER NOT NULL, name TEXT NOT NULL, file_url TEXT NOT NULL, settlement_id TEXT, bounds_json TEXT NOT NULL, sort_order INTEGER, opacity REAL, visible INTEGER, rotation REAL, crop_json TEXT, archived_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+          if (!db.prepare("INSERT INTO plan_archive(original_id,name,file_url,settlement_id,bounds_json,sort_order,opacity,visible,rotation,crop_json) SELECT id,name,file_url,settlement_id,bounds_json,sort_order,opacity,visible,rotation,crop_json FROM historical_overlays WHERE id=?").run(id).changes) throw new Error("План не найден.");
+          db.prepare("DELETE FROM historical_overlays WHERE id=?").run(id);
+        });
         json(res, 200, { ok: true });
         return true;
       }
@@ -831,6 +905,10 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
     }
     if (route === "/publish" && method === "POST") {
       const b = await jsonBody(req);
+      if (b.revision != null && b.revision !== revision(db)) {
+        json(res, 409, {error:"Черновик изменился. Откройте сравнение заново."});
+        return true;
+      }
       json(res, 201, {
         id: publish(
           db,
@@ -846,6 +924,7 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
         .prepare("SELECT * FROM releases WHERE id=?")
         .get(Number(restore[1]));
       if (!release) throw new Error("Версия не найдена.");
+      const draftOnly = (await jsonBody(req)).draftOnly === true;
       const data = JSON.parse(release.snapshot_json),
         file = backup(db);
       txn(db, () => {
@@ -882,9 +961,9 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
         }
         for (const o of data.overlays || [])
           db.prepare(
-            "INSERT INTO historical_overlays(file_url,settlement_id,name,bounds_json,opacity,visible,sort_order,rotation,crop_json) VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO historical_overlays(id,file_url,settlement_id,name,bounds_json,opacity,visible,sort_order,rotation,crop_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
           ).run(
-            o.fileUrl,
+            o.id ?? null, o.fileUrl,
             o.settlementId ?? null,
             o.name,
             JSON.stringify(o.bounds),
@@ -910,7 +989,7 @@ export async function workspaceRoute(req, res, url, { db, json, snapshot, compre
           db.prepare(
             "INSERT INTO workspace_warnings(settlement_id,batch_id,message) VALUES(?,?,?)",
           ).run(warning.settlementId || null, "restore", warning.message);
-        publish(db, snapshot, "Восстановлена версия №" + release.id);
+        if (!draftOnly) publish(db, snapshot, "Восстановлена версия №" + release.id);
       });
       json(res, 200, { ok: true, backup: file });
       return true;

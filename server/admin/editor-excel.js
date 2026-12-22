@@ -1,76 +1,123 @@
 export function patches(changes, records) {
   const byId = new Map(records.map((r) => [r.id, r])),
     edits = new Map();
-  for (const { id, group, prop, value, selected } of changes) {
+  for (const {
+    id,
+    group,
+    prop,
+    value,
+    selected,
+    sourceValue,
+    label,
+  } of changes) {
     if (!selected) continue;
     if (!edits.has(id)) edits.set(id, { id, changes: {} });
     const patch = edits.get(id).changes;
+    if (sourceValue != null)
+      (patch.sourceData ??= { ...byId.get(id).sourceData })[label] =
+        sourceValue;
     if (group) (patch[group] ??= { ...byId.get(id)[group] })[prop] = value;
     else patch[prop] = value;
   }
   return [...edits.values()];
 }
+export function planExcel(result, records, mode) {
+  const rows = [];
+  if (mode !== "delete") {
+    for (const changes of result.additions)
+      rows.push({ action: "create", changes });
+    const changes = result.changes.filter(
+      (c) => mode === "replace" || String(c.old ?? "").trim() === "",
+    );
+    rows.push(
+      ...patches(
+        changes.map((c) => ({ ...c, selected: true })),
+        records,
+      ),
+    );
+  }
+  if (mode !== "add") {
+    for (const id of result.removals) rows.push({ action: "archive", id });
+  }
+  return rows;
+}
+
 export function initExcelReview({
   api,
   refresh,
   confirmAction,
   toast,
-  esc,
-  showEditor,
+  latestRelease,
+  createImportTable,
+  prepareBundle,
 }) {
   const ui = (name) => document.getElementById("excel" + name);
-  const dialog = ui("Review"),
+  const panel = ui("Review"),
     status = ui("Status"),
-    file = ui("File"),
     sheet = ui("Sheet"),
-    town = ui("Town");
-  const size = 80;
-  let worker,
+    town = ui("Town"),
+    base = ui("Base");
+  let grid,
+    worker,
     snapshot,
     sheets,
     result,
-    page,
-    filtered,
-    saving = false,
+    rows,
     version = 0;
-  const message =
-    "Сопоставление по поселению и номеру усадьбы. Пустые ячейки пропускаются. Ручные правки по умолчанию не выбраны.";
-  const show = (v) =>
-    v === true ? "Да" : v === false ? "Нет" : String(v ?? "") || "—";
   function reset() {
     version++;
     worker?.terminate();
-    worker = snapshot = sheets = result = filtered = null;
+    worker = snapshot = sheets = result = rows = null;
     ui("Results").hidden =
       sheet.hidden =
       town.hidden =
       ui("Compare").hidden =
         true;
-    status.textContent = message;
+    base.disabled =
+      sheet.disabled =
+      town.disabled =
+      ui("Compare").disabled =
+        false;
+    ui("Bundle").onclick = null;
+    ui("Mode").value = "add";
+    base.value = "draft";
+    base.hidden = true;
   }
-  ui("Open").onclick = () => {
+  function close() {
     reset();
-    file.value = "";
-    dialog.showModal();
-  };
-  ui("Close").onclick = () => dialog.close();
-  dialog.oncancel = (e) => {
-    if (saving) e.preventDefault();
-  };
-  dialog.onclose = reset;
+    panel.hidden = true;
+  }
+  ui("Close").onclick = close;
   function fail(error) {
     status.textContent = error.message || "Не удалось прочитать файл.";
     ui("Results").hidden = true;
-    sheet.disabled = town.disabled = ui("Compare").disabled = false;
+    base.disabled =
+      sheet.disabled =
+      town.disabled =
+      ui("Compare").disabled =
+        false;
   }
-  file.onchange = async () => {
+  function openWorkbook(input) {
     reset();
-    const current = version,
-      input = file.files[0];
+    ui("Filename").textContent = input.name;
+    ui("Bundle").onclick = async () => {
+      if (
+        !(await confirmAction(
+          "Перейти к импорту набора?",
+          "В очередь попадёт вся книга, без отбора отдельных ячеек. На следующем шаге можно добавить контуры и планы. До подтверждения база не изменится.",
+          "Перейти",
+        ))
+      )
+        return;
+      close();
+      prepareBundle(input);
+    };
+    panel.hidden = false;
+    const current = version;
     if (!input) return;
     status.textContent = "Читаем листы Excel…";
     try {
-      worker = new Worker("/admin/import-worker.js?v=excel-1");
+      worker = new Worker("/admin/import-worker.js?v=excel-7");
       worker.onerror = () => {
         reset();
         fail(Error("Ошибка обработки Excel. Выберите файл заново."));
@@ -85,56 +132,44 @@ export function initExcelReview({
             0,
             sheets.findIndex((s) => s.name.trim().toLowerCase() === "сводный"),
           );
-          sheet.hidden = ui("Compare").hidden = false;
+          base.hidden = sheet.hidden = ui("Compare").hidden = false;
+          base.options[1].disabled = !latestRelease();
           compare(true);
         } else {
           result = data.result;
-          sheet.disabled = town.disabled = ui("Compare").disabled = false;
-          const { matched, changes, issues, same, ignored } = result;
-          status.textContent =
-            "Совпало усадеб: " +
-            matched +
-            " · С изменениями: " +
-            new Set(changes.map((r) => r.id)).size +
-            " · Изменений: " +
-            changes.length +
-            " · Без изменений: " +
-            same.length +
-            " · На проверку: " +
-            issues.length +
-            ". " +
-            message +
-            (ignored.length ? " Не распознаны: " + ignored.join(", ") : "");
-          ui("Filter").value = changes.length
-            ? "changes"
-            : issues.length
-              ? "issues"
-              : "same";
-          ui("Query").value = "";
-          ui("Field").replaceChildren(
-            new Option("Все поля", ""),
-            ...[...new Set(changes.map((r) => r.label))]
-              .sort()
-              .map((v) => new Option(v, v)),
-          );
+          base.disabled =
+            sheet.disabled =
+            town.disabled =
+            ui("Compare").disabled =
+              false;
           ui("Results").hidden = false;
-          filter();
+          grid ??= createImportTable(ui("Table"));
+          grid.styled.catch(fail);
+          render();
         }
       };
       worker.postMessage({ excel: { file: input } });
     } catch (error) {
       fail(error);
     }
-  };
+  }
   async function compare(autoTown = false) {
     const current = version;
     const index = sheet.selectedIndex,
       meta = sheets[index];
     ui("Results").hidden = true;
-    sheet.disabled = town.disabled = ui("Compare").disabled = true;
+    base.disabled =
+      sheet.disabled =
+      town.disabled =
+      ui("Compare").disabled =
+        true;
     status.textContent = "Сравниваем с рабочей базой…";
     try {
-      const data = await api("?view=editor");
+      const published = base.value === "published";
+      const data = published
+        ? await api("/versions/" + latestRelease())
+        : await api("?view=editor");
+      if (published) data.site = { tableFilters: [] };
       if (version !== current) return;
       snapshot = data;
       const previous = town.value;
@@ -168,138 +203,151 @@ export function initExcelReview({
     }
   }
   sheet.onchange = () => compare(true);
-  town.onchange = ui("Compare").onclick = () => compare();
-  function filter() {
-    const mode = ui("Filter").value,
-      query = ui("Query").value.trim().toLowerCase();
-    const editable = mode === "changes" || mode === "manual";
-    ui("All").hidden = ui("None").hidden = ui("Field").hidden = !editable;
-    const field = editable && ui("Field").value;
-    const source =
-      mode === "manual" ? result.changes.filter((r) => r.manual) : result[mode];
-    filtered = source.filter(
-      (r) =>
-        (!field || r.label === field) &&
-        (!query ||
-          [r.num, r.city, r.owner, r.label, show(r.old), show(r.value)]
-            .join(" ")
-            .toLowerCase()
-            .includes(query)),
-    );
-    page = 0;
-    render();
-  }
-  function count() {
-    const n = result.changes.reduce((a, r) => a + Number(r.selected), 0);
-    ui("Apply").textContent = "Принять выбранные (" + n + ")";
-    ui("Apply").disabled = !n || saving;
-  }
+  base.onchange = town.onchange = ui("Compare").onclick = () => compare();
   function render() {
-    const start = page * size;
-    ui("Rows").innerHTML =
-      filtered
-        .slice(start, start + size)
-        .map(
-          (r, i) =>
-            "<tr><td>" +
-            ("selected" in r
-              ? '<input type="checkbox" aria-label="Принять изменение" data-index="' +
-                (start + i) +
-                '" ' +
-                (r.selected ? "checked" : "") +
-                ">"
-              : "—") +
-            "</td><td>" +
-            r.line +
-            "</td><td>" +
-            esc(r.city) +
-            " № " +
-            esc(r.num) +
-            "<small>" +
-            esc(r.owner) +
-            "</small></td><td>" +
-            esc(r.label) +
-            (r.manual ? "<small>Ручная правка в карточке</small>" : "") +
-            "</td><td>" +
-            esc(show(r.old)) +
-            "</td><td>" +
-            esc(show(r.value)) +
-            "</td></tr>",
-        )
-        .join("") || '<tr><td colspan="6">Нет строк для отображения</td></tr>';
-    ui("Page").textContent = filtered.length
-      ? start +
-        1 +
-        "–" +
-        Math.min(start + size, filtered.length) +
-        " из " +
-        filtered.length
-      : "0";
-    ui("Prev").disabled = !page;
-    ui("Next").disabled = start + size >= filtered.length;
-    ui("Rows").closest("div").scrollTop = 0;
-    count();
+    const published = base.value === "published";
+    const mode = published ? "replace" : ui("Mode").value;
+    ui("Mode").hidden = ui("Apply").hidden = published;
+    rows = planExcel(result, snapshot.records, mode);
+    const added = rows.filter((r) => r.action === "create").length;
+    const removed = rows.filter((r) => r.action === "archive").length;
+    const manual = new Set(
+      snapshot.records.filter((r) => r.localEdit).map((r) => r.id),
+    );
+    const touched = rows.filter((r) => manual.has(r.id)).length;
+    ui("Counts").textContent =
+      "Добавить: " +
+      added +
+      " · Изменить: " +
+      (rows.length - added - removed) +
+      " · В архив: " +
+      removed;
+    ui("Hint").textContent =
+      {
+        add: "Добавятся новые усадьбы и заполнятся пустые поля. Заполненные значения сохранятся.",
+        delete:
+          "В архив уйдут только усадьбы, которых нет на листе. Остальные записи сохранятся без правок.",
+        replace:
+          "Добавятся новые усадьбы, заполненные ячейки Excel заменят значения в черновике. Отсутствующие усадьбы уйдут в архив. Пустые ячейки Excel пропускаются.",
+      }[mode] +
+      (mode !== "add"
+        ? " Учитываются только поселения на выбранном листе."
+        : "") +
+      (touched ? " Затронуто усадеб с ручными правками: " + touched + "." : "");
+    if (published) {
+      ui("Counts").textContent =
+        "Только в Excel: " +
+        added +
+        " · Усадеб с правками в заполненных полях: " +
+        (rows.length - added - removed) +
+        " · Только на сайте: " +
+        removed;
+      ui("Hint").textContent =
+        "Сравнение с публикацией №" +
+        latestRelease() +
+        ". Для импорта выберите рабочий черновик.";
+    }
+    const blocked = !published && mode !== "add" && result.issues.length > 0;
+    status.textContent =
+      "Усадеб в базе: " +
+      snapshot.records.length +
+      " · Совпадений по поселению и номеру: " +
+      result.matched +
+      (result.ignored.length
+        ? ". Пропущены столбцы: " + result.ignored.join(", ")
+        : "") +
+      (blocked ? ". Исправьте ошибки листа перед удалением или заменой." : "");
+    const warnings = ui("Warnings");
+    warnings.hidden = !result.issues.length;
+    warnings.open = result.issues.length > 0 && result.issues.length <= 3;
+    warnings.querySelector("summary").textContent =
+      "Ошибки при сверке: " + result.issues.length;
+    warnings.querySelector("ol").replaceChildren(
+      ...result.issues.map((r) => {
+        const li = document.createElement("li");
+        li.textContent =
+          "Строка " +
+          r.line +
+          " · " +
+          r.city +
+          " № " +
+          r.num +
+          " · " +
+          r.label +
+          (r.value != null ? " «" + r.value + "»" : "");
+        return li;
+      }),
+    );
+    const blanks = ui("Blanks");
+    blanks.hidden = !result.blanks.length;
+    blanks.querySelector("summary").textContent =
+      "В Excel пусто, в базе заполнено · Полей: " +
+      result.blanks.length +
+      " · Усадеб: " +
+      new Set(result.blanks.map((r) => r.id)).size +
+      ". Значения сохранятся";
+    blanks.querySelector("ol").replaceChildren(
+      ...result.blanks.map((r) => {
+        const li = document.createElement("li");
+        li.textContent =
+          "Строка " +
+          r.line +
+          " · " +
+          r.city +
+          " № " +
+          r.num +
+          " · " +
+          r.label +
+          " — " +
+          r.old;
+        return li;
+      }),
+    );
+    ui("Apply").disabled = published || !rows.length || blocked;
+    ui("Empty").hidden = !!rows.length;
+    ui("Table").hidden = !rows.length;
+    ui("Empty").textContent = published
+      ? "В распознанных непустых полях нет расхождений."
+      : mode === "add"
+        ? "Новых усадеб и пустых полей для заполнения нет." +
+          (result.changes.length
+            ? " Замены заполненных значений доступны в режиме «Полностью заменить»."
+            : "")
+        : mode === "delete"
+          ? "Нет усадеб для переноса в архив."
+          : "Нет изменений для применения.";
+    if (rows.length) grid.show(snapshot, rows);
   }
-  ui("Rows").onchange = (e) => {
-    filtered[e.target.dataset.index].selected = e.target.checked;
-    count();
-  };
-  ui("Query").oninput = ui("Filter").onchange = ui("Field").onchange = filter;
-  ui("Prev").onclick = () => {
-    page--;
-    render();
-  };
-  ui("Next").onclick = () => {
-    page++;
-    render();
-  };
-  for (const name of ["All", "None"])
-    ui(name).onclick = () => {
-      for (const row of filtered) row.selected = name === "All";
-      render();
-    };
+  ui("Mode").onchange = render;
   ui("Apply").onclick = async () => {
-    if (saving) return;
-    const rows = patches(result.changes, snapshot.records);
-    const selected = result.changes.filter((r) => r.selected);
+    const summary = ui("Counts").textContent;
     if (
-      !rows.length ||
       !(await confirmAction(
-        "Обновить рабочую базу?",
-        "Усадеб: " +
-          rows.length +
-          ". Выбрано полей на всех страницах и во всех фильтрах: " +
-          selected.length +
-          ". Из них в карточках с ручными правками: " +
-          selected.filter((r) => r.manual).length +
-          ". Для показа на сайте потребуется публикация.",
-        "Принять изменения",
+        "Применить все изменения листа?",
+        summary +
+          ". " +
+          ui("Hint").textContent +
+          " Поиск и фильтры не ограничивают применение. Сайт обновится только после публикации.",
+        "Применить",
       ))
     )
       return;
-    saving = true;
-    dialog.inert = true;
+    panel.inert = true;
     try {
       await api("/records/bulk", {
         method: "PATCH",
         body: JSON.stringify({ revision: snapshot.revision, rows }),
       });
-      dialog.close();
+      close();
       await refresh();
-      showEditor();
-      toast(
-        "Обновлено усадеб: " +
-          rows.length +
-          ". Изменения сохранены в рабочей базе.",
-      );
+      toast("Черновик сохранён. " + summary);
     } catch (error) {
-      if (dialog.open)
-        status.textContent =
-          error.message + " Нажмите «Сравнить заново» для обновления данных.";
-      else toast("Правки сохранены. Обновите страницу для просмотра.", true);
+      if (panel.hidden)
+        toast("Черновик сохранён. Обновите страницу для просмотра.", true);
+      else status.textContent = error.message + " Нажмите «Сравнить заново».";
     } finally {
-      saving = false;
-      dialog.inert = false;
+      panel.inert = false;
     }
   };
+  return openWorkbook;
 }

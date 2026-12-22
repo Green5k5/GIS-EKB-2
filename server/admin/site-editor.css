@@ -860,3 +860,104 @@
 @media (prefers-reduced-motion: reduce) {
   .editor-panel *, .editor-panel *::after { transition: none; }
 }
+
+
+.editor-table #dsTable td:has(.editor-revert) { position: relative; }
+.editor-table #dsTable td:has(.editor-revert) .editor-cell { padding-right: 27px; }
+.editor-table #dsTable td:has(.editor-revert) .editor-cell::after { opacity: 1; }
+.editor-table #dsTable .editor-revert {
+  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 24px; height: 28px;
+  padding: 0; border: 0; border-radius: 6px; cursor: pointer;
+  background: transparent; color: light-dark(#b43f37,#ff9286); font: 18px/1 Arial;
+}
+.editor-table #dsTable .editor-revert:is(:hover,:focus-visible) { background: #d84a4626; }
+.editor-revert-all { margin-left: auto; color: light-dark(#aa413b,#ff9286); }
+
+
+.attribute-dialog {
+  box-sizing:border-box; width:min(760px,94vw); max-height:88dvh; padding:22px;
+  color:var(--edit-ink); background:var(--edit-white); border:1px solid var(--edit-line);
+  border-radius:14px;box-shadow:0 12px 65px #0e1e2544;
+}
+.attribute-dialog::backdrop {background:#0e1e2590}
+.attribute-dialog h2 {margin:0 0 16px;font-size:20px}
+.attribute-list {max-height:55dvh;overflow:auto;overscroll-behavior:contain}
+.attribute-row {display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1.4fr) 34px;gap:8px;align-items:start;padding:9px 0;border-top:1px solid var(--edit-line)}
+.attribute-row textarea.editor-input {resize:vertical;min-height:54px}
+.attribute-row .attribute-remove,.attribute-error {color:var(--edit-danger)}
+.attribute-error:empty {display:none}
+.attribute-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.attribute-actions button:first-child {margin-right:auto}
+@media (max-width:560px) {
+  .attribute-row {grid-template-columns:minmax(0,1fr) 34px}
+  .attribute-row > :nth-child(2) {grid-column:1}
+  .attribute-remove {grid-column:2;grid-row:1}
+}
+
+.editor-table #dsTable tr[data-operation] td:is([data-column="num"],[data-column="map"]) {
+  font-weight:700; color:var(--edit-gold);
+}
+.editor-table #dsTable tr[data-operation="archive"] td { color:var(--edit-danger); }
+.editor-table #dsTable tr[data-operation="archive"] td:not([data-column="map"]) { text-decoration:line-through; }
+.editor-table #dsTable tr[data-operation="create"] td[data-column="num"] { box-shadow:inset 4px 0 var(--edit-green); color:var(--edit-green); }
+.editor-table #dsTable tr[data-operation] del { color:var(--edit-danger); }
+.editor-table #dsTable tr[data-operation] td[data-column="map"] {font-size:12px; text-align:center}
+
+.editor-table #dsTable .row-operation {display:block;font:600 10px/14px "Segoe UI",sans-serif;text-align:center}
+.editor-table #dsTable tr[data-operation] .editor-grid-text {padding-inline:8px;line-height:18px}
+.editor-table #dsTable tr[data-operation] td[data-column="num"] .editor-cell {height:52px;min-height:0}
+
+select:not([multiple]) {
+  appearance:none;
+  min-height:38px;
+  padding:8px 36px 8px 13px;
+  border:1px solid light-dark(#cdd9cf,#42594e);
+  border-radius:10px;
+  color:light-dark(#263e34,#edf5ee);
+  background-color:light-dark(#fff,#222e29);
+  background-image:linear-gradient(45deg, transparent 50%, #759785 50%),linear-gradient(135deg,#759785 50%,transparent 50%);
+  background-position:calc(100% - 18px) 52%,calc(100% - 13px) 52%;
+  background-repeat:no-repeat;
+  background-size:5px 5px;
+  font:500 13px/1.4 "Segoe UI",sans-serif;
+  cursor:pointer;
+  transition:border-color .15s,box-shadow .15s;
+}
+select:not([multiple]):enabled:hover {border-color:#729786}
+select:not([multiple]):focus-visible {outline:none;border-color:#629a80;box-shadow:0 0 0 3px #61987835}
+select:disabled {opacity:.55;cursor:default}
+@supports (appearance:base-select) {
+  select:not([multiple]),select:not([multiple])::picker(select) {appearance:base-select}
+  select:not([multiple]) {background-image:none;padding-right:12px;gap:14px;align-items:center}
+  select:not([multiple])::picker-icon {color:light-dark(#39705a,#a9d8bd);transition:rotate .16s}
+  select:open::picker-icon {rotate:180deg}
+  select::picker(select) {
+    padding:5px;margin-block:5px;border-radius:12px;border:1px solid light-dark(#dbe4dc,#42594e);
+    background:light-dark(#fff,#202d27);color:light-dark(#263e34,#edf5ee);
+    box-shadow:0 12px 32px #0003;max-height:min(340px,48dvh);
+  }
+  select option {padding:10px 12px;gap:8px;border-radius:8px;font:13px/1.4 "Segoe UI",sans-serif}
+  select option:checked {background:light-dark(#e3f2e7,#324c40);color:light-dark(#225440,#bcf1d0);font-weight:600}
+  select option:is(:hover,:focus-visible) {background:light-dark(#edf5ef,#394f45)}
+}
+
+/* Keep the row status visible while scrolling through draft attributes. */
+.editor-table #dsTable.editor-virtual-table tr[data-operation="update"] td:not(.is-editing,.is-dirty) {
+  background: light-dark(#fff9ec, #332e23);
+}
+.editor-table #dsTable.editor-virtual-table tr[data-operation="create"] td:not(.is-editing,.is-dirty) {
+  background: light-dark(#eef8f1, #21392f);
+}
+.editor-table #dsTable tr[data-operation="create"] td.is-dirty:not(.is-editing) {
+  background: light-dark(#dff1e5, #284b3c);
+  box-shadow: inset 3px 0 var(--edit-green);
+}
+.editor-table #dsTable tr[data-operation="update"] td[data-column="num"]:not(.is-editing) {
+  box-shadow: inset 4px 0 var(--edit-pending-line);
+}
+.editor-table #dsTable th.editor-auto-column {
+  box-shadow: inset 0 -3px var(--edit-pending-line);
+}
+.editor-table #dsTable th.editor-auto-column .table-heading button:first-child { color: var(--edit-gold); }
+.editor-table #dsTable td.is-editing .row-operation { display:none; }

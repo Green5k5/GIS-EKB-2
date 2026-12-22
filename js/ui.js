@@ -445,15 +445,15 @@ function showSelected(item) {
            <div class="selected-owner">${esc(fn)}</div>`;
 
   [
-    ["Сословно-профессиональная группа", item.soslovie],
-    ["Семейное положение", item.familyStatus],
-    ["Тип", item.buildingType],
+    ["Сословно-профессиональная принадлежность", item.soslovie],
+    ["Семейное положение (для женщин)", item.familyStatus],
+    ["Усадебные постройки, назначение участка", item.buildingType],
     ["Чин", item.rank],
-    ["Служба", item.serviceType],
+    ["Принадлежность к службе (для мужчин)", item.serviceType],
     ["Место приписки", item.registrationPlace],
     ["Место службы", item.servicePlace],
     ...estatePlanRows(item),
-    ["Площадь", item.area_sazh ? item.area_sazh + " саж." : ""],
+    ["Площадь участка (кв. саж.)", item.area_sazh == null ? "" : String(item.area_sazh)],
     ["Источник", formatArchiveSource(item.source)]
   ].forEach(f => {
     if (f[1]) h += `<div class="sf"><span class="sl">${f[0]}</span><span class="sv">${esc(f[1])}</span></div>`;

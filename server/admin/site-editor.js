@@ -1,7 +1,7 @@
-import { button, el, entryChanged, fieldChanged, formatNumber, glyph, loadEditorStyles, splitLines, switchInput } from "./editor-dom.js?v=theme-3";
-import { changedEstateColumns, createEstateEditor, isExtraColumn, jsonRecordFields, mergeExtraColumnEdits, numericRecordFields, recordFieldLabel, recordFieldText, withExtraColumns } from "./editor-table.js?v=theme-3";
-import { createGlossaryEditor } from "./editor-glossary.js?v=theme-3";
-import { createMapFilterEditor, movedFilters } from "./editor-filters.js?v=theme-3";
+import { button, el, entryChanged, fieldChanged, formatNumber, glyph, loadEditorStyles, splitLines, switchInput } from "./editor-dom.js?v=studio-6";
+import { restoreNested, changedEstateColumns, createEstateEditor, isExtraColumn, jsonRecordFields, mergeExtraColumnEdits, numericRecordFields, recordFieldLabel, recordFieldText, withExtraColumns } from "./editor-table.js?v=studio-6";
+import { createGlossaryEditor } from "./editor-glossary.js?v=review-4";
+import { createMapFilterEditor, movedFilters } from "./editor-filters.js?v=review-4";
 
 const sections = {
   records: { title: "Таблица усадеб", short: "Усадьбы", icon: "table", note: "Нажмите на ячейку, чтобы изменить значение." },
@@ -18,7 +18,7 @@ function editorError(section, message) {
   return Object.assign(new Error(message), { section });
 }
 
-export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
+export function createSiteEditor(root, { api, refresh, toast, confirmDiscard, openRecord }) {
   const shadow = root.attachShadow({ mode: "open" });
   const loading = el("p", "editor-loading", "Загружаем редактор…");
   loading.setAttribute("role", "status");
@@ -50,29 +50,18 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
   const statusDot = el("span", "editor-status-dot");
   const statusText = el("span");
   status.append(statusDot, statusText);
-  const discard = button("Отменить все несохранённые правки", () => {
-    discardConfirm.hidden = false;
-    cancelDiscard.focus();
+  const discard = button("Отменить все несохранённые правки", async () => {
+    if (await confirmDiscard("Несохранённые изменения во всех разделах редактора будут потеряны. Сохранённый черновик останется без изменений."))
+      load(snapshot, { preserveView: true });
   }, { icon: "undo", iconOnly: true, className: "editor-quiet" });
   const save = button("Сохранить", saveDraft, { icon: "check", className: "editor-primary" });
   commandRight.append(status, discard, save);
   const commandRow = el("div", "editor-command-row");
   commandRow.append(tabs, commandRight);
-  const discardConfirm = el("div", "editor-message editor-discard");
-  discardConfirm.hidden = true;
-  const cancelDiscard = button("Продолжить редактирование", () => {
-    discardConfirm.hidden = true;
-    discard.focus();
-  }, { className: "editor-quiet" });
-  discardConfirm.append(el("span", "", "Отменить все несохранённые правки?"), cancelDiscard,
-    button("Отменить правки", () => {
-      load(snapshot, { preserveView: true });
-      refreshStatus();
-    }));
   const message = el("p", "editor-message");
   message.hidden = true;
   message.setAttribute("role", "alert");
-  command.append(commandRow, discardConfirm, message);
+  command.append(commandRow, message);
 
   const heading = el("h1", "editor-title");
   const note = el("p", "editor-intro");
@@ -115,21 +104,69 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
     return editedRecords.get(id);
   };
   const getRecords = () => currentRecords ??= Array.from(recordsById.keys(), getRecord);
-  const getHighlights = (record, includePublished) => {
-    const original = recordsById.get(record.id);
-    const pending = recordChanges.get(record.id);
-    const published = includePublished && publishedDifferences[record.id];
-    if (!pending && !published) return null;
-    const keys = changedEstateColumns(record, original, pending);
-    if (published) {
-      const previous = published.added ? {} : withExtraColumns({ ...original, ...published });
-      for (const key of changedEstateColumns(original, previous, published)) keys.add(key);
+  const baselineCache = new Map();
+  function baseline(id) {
+    const original = recordsById.get(id);
+    const fields = publishedDifferences[id];
+    if (!fields || fields.added) return original;
+    if (!baselineCache.has(id)) {
+      const row = withExtraColumns({ ...original, ...fields });
+      row.settlement = settlementsById.get(row.settlementId) || row.settlementId;
+      baselineCache.set(id, row);
     }
-    return keys;
-  };
+    return baselineCache.get(id);
+  }
+  function previousValue(id, key) {
+    if (publishedDifferences[id]?.added && !recordChanges.has(id)) return undefined;
+    const row = baseline(id);
+    if (publishedDifferences[id]?.added && recordFieldText(key, EstateTable.value(row,key)) ===
+        recordFieldText(key, EstateTable.value(getRecord(id),key))) return undefined;
+    return recordFieldText(key, EstateTable.value(row, key));
+  }
+  function getHighlights(record) {
+    const id = record.id, pending = recordChanges.get(id);
+    const published = publishedDifferences[id];
+    if (!pending && !published) return null;
+    const old = baseline(id);
+    const fields = { ...published, ...pending };
+    for (const key of Object.keys(fields)) {
+      if (key === "added" || key === "geometry") continue;
+      if (recordFieldText(key, record[key]) === recordFieldText(key, old[key])) delete fields[key];
+    }
+    return changedEstateColumns(record, old, fields);
+  }
+  const restorable = key => !["id","status","added","issues","geometry","plotId","sourceKey","localEdit"].includes(key);
+  function revertCell(id, key, fields) {
+    const old = baseline(id);
+    if (isExtraColumn(key) || key === "sourceRowNumber") {
+      const nested = restoreNested(getRecord(id), old, key);
+      stageRecordField(id, key, null);
+      for (const [field, value] of Object.entries(nested)) stageRecordField(id, field, value);
+    } else {
+      for (const field of fields) stageRecordField(id, field, recordFieldText(field, old[field]));
+    }
+    refreshStatus();
+  }
+  async function revertAll() {
+    if (!recordChanges.size && !draftRecordIds.size) { toast("Нет изменений в таблице."); return false; }
+    if (!await confirmDiscard("Вернуть значения таблицы к последней публикации во всех строках, включая скрытые фильтрами? Новые усадьбы, контуры и планы сохранятся. Для применения нажмите «Сохранить».")) return false;
+    recordChanges.clear();
+    editedRecords.clear();
+    currentRecords = undefined;
+    for (const id of draftRecordIds) {
+      const fields = publishedDifferences[id];
+      if (!fields || fields.added) continue;
+      for (const key of Object.keys(fields)) if (restorable(key)) {
+        stageRecordField(id, key, recordFieldText(key, baseline(id)[key]));
+      }
+    }
+    refreshStatus();
+    return true;
+  }
   const table = createEstateEditor({
     getSnapshot, getRecords, getRecord,
-    getChanges: id => recordChanges.get(id), getHighlights, isChanged: id => recordChanges.has(id) || draftRecordIds.has(id),
+    getChanges: id => recordChanges.get(id), getHighlights, revertCell, revertAll, previousValue,
+    isChanged: id => recordChanges.has(id) ? Boolean(getHighlights(getRecord(id))?.size) : draftRecordIds.has(id),
     changeRecord, changeRecords, openRecord,
   });
   const glossary = createGlossaryEditor({
@@ -147,14 +184,19 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
     panel.hidden = !ready;
   }
 
-  function load(nextSnapshot, { preserveView = false } = {}) {
+  function load(nextSnapshot, { preserveView = false, changesOnly = false } = {}) {
     table.finishCell();
     waitingForData = false;
     snapshot = nextSnapshot;
+    baselineCache.clear();
+    if (changesOnly) section = "records";
     settlementsById = new Map(snapshot.settlements.map(item => [item.id, item.name]));
     recordsById = new Map(snapshot.records.map(record => [record.id, withExtraColumns({
       ...record, settlement: settlementsById.get(record.settlementId) || record.settlementId,
     })]));
+    snapshot.removedRecords = (snapshot.removedRecords || []).map(r=>withExtraColumns({
+      ...r, settlement:settlementsById.get(r.settlementId) || r.settlementId, operation:"archive",
+    }));
     recordChanges.clear();
     currentRecords = undefined;
     draftRecordIds = new Set(snapshot.changedRecordIds || []);
@@ -173,9 +215,9 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
     publishedTableFilters = new Set(snapshot.site.tableFilters);
     tableFilters = new Set(publishedTableFilters);
     reloadNeeded = false;
-    message.hidden = discardConfirm.hidden = true;
+    message.hidden = true;
     if (!preserveView) {
-      table.reset();
+      table.reset(changesOnly);
       glossary.reset();
     }
     openSection(section);
@@ -234,13 +276,13 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
     status.classList.toggle("is-busy", saving || uploads > 0);
     const summary = saving ? "Сохраняем…" : uploads ? "Обработка значка…" : reloadNeeded ? "Нужно обновить данные"
       : total ? `Несохранённые правки: ${formatNumber(total)}`
-      : snapshot?.hasChanges ? "Черновик сохранён" : "Нет правок";
+      : (snapshot?.hasChanges || draftRecordIds?.size || snapshot?.removedRecords?.length) ? "Черновик сохранён" : "Нет правок";
     if (statusText.textContent !== summary) statusText.textContent = summary;
     save.querySelector("span").textContent = reloadNeeded ? "Обновить данные" : "Сохранить";
     save.disabled = saving || uploads > 0 || (!reloadNeeded && !total);
     discard.hidden = !total;
     discard.disabled = saving || uploads > 0;
-    if (!total || saving) discardConfirm.hidden = true;
+
     add.disabled = saving || uploads > 0 || reloadNeeded;
     viewport.inert = saving || reloadNeeded;
     panel.setAttribute("aria-busy", String(saving));
@@ -322,7 +364,7 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
   }
 
   function addItem() {
-    discardConfirm.hidden = true;
+
     if (section === "records") {
       openRecord(null);
       return;
@@ -392,7 +434,7 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
             throw editorError("records", `Усадьба № ${getRecord(id).num}. Введите число в поле «${recordFieldLabel(key)}».`);
         }
       }
-      return { id, changes: mergeExtraColumnEdits(changes, recordsById.get(id).extra) };
+      return { id, changes: mergeExtraColumnEdits(changes, recordsById.get(id).extra, recordsById.get(id).sourceData) };
     });
     return { revision: snapshot.revision, site, ...(records.length ? { records } : {}) };
   }
@@ -426,12 +468,13 @@ export function createSiteEditor(root, { api, refresh, toast, openRecord }) {
   function hasChanges() {
     return Object.values(counts()).some(Boolean);
   }
-  function canLeave() {
-    return !saving && !uploads && (!hasChanges() || confirm("Закрыть редактор и отменить несохранённые правки?"));
+  async function canLeave() {
+    return !saving && !uploads && (!hasChanges() || await confirmDiscard("Несохранённые изменения редактора будут потеряны при переходе в другой раздел."));
   }
 
   return {
-    load, canLeave, hasChanges,
+    showChanges() { if (snapshot) { table.reset(true); openSection("records"); } },
+    load, canLeave, hasChanges, save: () => save.click(),
     waitForData(error) {
       waitingForData = true;
       loading.textContent = error || "Загружаем редактор…";
